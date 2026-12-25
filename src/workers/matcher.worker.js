@@ -67,7 +67,9 @@ async function templatePixels(template) {
     else if(template.icon || template.url){const response=await fetch(template.icon||template.url);bitmap=await createImageBitmap(await response.blob())}
     else return null
     const canvas=new OffscreenCanvas(16,16),ctx=canvas.getContext('2d',{willReadFrequently:true})
-    ctx.clearRect(0,0,16,16);ctx.drawImage(bitmap,0,0,16,16)
+    ctx.clearRect(0,0,16,16)
+    if(Number.isFinite(template.x)&&Number.isFinite(template.y)&&template.w&&template.h) ctx.drawImage(bitmap,template.x,template.y,template.w,template.h,0,0,16,16)
+    else ctx.drawImage(bitmap,0,0,16,16)
     return ctx.getImageData(0,0,16,16)
   } catch { return null } finally { bitmap?.close?.() }
 }
