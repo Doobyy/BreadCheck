@@ -119,7 +119,7 @@ async function detect(imageData, manifest=[], settings={}) {
   const unique=nonMaxSuppression(found,.45)
   return {detections:unique.map(d=>({...d,needsReview:d.status!=='accepted'})),ignoreRegions:[],stashHeaderTemplates:[]}
 }
-if(typeof self!=='undefined') self.onmessage=async({data})=>{
+if(typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) self.onmessage=async({data})=>{
   if(data.type==='detect') {
     try { self.postMessage({type:'result',requestId:data.requestId,result:await detect(data.imageData,data.manifest,data.settings||{})}) }
     catch(error){self.postMessage({type:'error',requestId:data.requestId,error:error.message})}
