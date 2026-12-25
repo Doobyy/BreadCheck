@@ -1,0 +1,12 @@
+{
+  "league": "Standard",
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "divineRate": 1,
+  "items": {
+    "Divine Orb": { "chaosValue": 175 },
+    "Exalted Orb": { "chaosValue": 10 },
+    "Chaos Orb": { "chaosValue": 1 },
+    "Vaal Orb": { "chaosValue": 1.5 },
+    "Mirror of Kalandra": { "chaosValue": 50000 }
+  }
+}
