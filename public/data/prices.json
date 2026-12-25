@@ -1,12 +1,22 @@
 {
   "league": "Standard",
-  "updatedAt": "2026-01-01T00:00:00.000Z",
-  "divineRate": 1,
+  "updatedAt": null,
+  "primaryCurrency": "divine",
   "items": {
-    "Divine Orb": { "chaosValue": 175 },
-    "Exalted Orb": { "chaosValue": 10 },
-    "Chaos Orb": { "chaosValue": 1 },
-    "Vaal Orb": { "chaosValue": 1.5 },
-    "Mirror of Kalandra": { "chaosValue": 50000 }
+    "Divine Orb": {
+      "id": "divine-orb",
+      "name": "Divine Orb",
+      "primaryValue": 1
+    },
+    "Exalted Orb": {
+      "id": "exalted-orb",
+      "name": "Exalted Orb",
+      "primaryValue": null
+    },
+    "Chaos Orb": {
+      "id": "chaos-orb",
+      "name": "Chaos Orb",
+      "primaryValue": null
+    }
   }
 }
