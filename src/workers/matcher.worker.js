@@ -57,6 +57,17 @@ function grayscale(imageData, outSize=16) {
   return out
 }
 function correlation(a,b) { let score=0; for(let i=0;i<a.length;i++)score+=a[i]*b[i]; return score }
+export function rankTemplateCandidates(templates, vector) {
+  const byItem = new Map()
+  for (const template of templates) {
+    const itemId = template.item.id || template.item.itemId
+    if (!itemId) continue
+    const score = correlation(vector, template.vector)
+    const previous = byItem.get(itemId)
+    if (!previous || score > previous.score) byItem.set(itemId, { item: template.item, score })
+  }
+  return [...byItem.values()].sort((a,b)=>b.score-a.score)
+}
 
 async function templatePixels(template) {
   if(template.imageData?.data) return template.imageData
@@ -91,7 +102,7 @@ function scanRegion(source, width, height, templates, scales, threshold, margin,
         const sx=x+Math.min(size-1,Math.floor((tx+.5)*size/16)),sy=y+Math.min(size-1,Math.floor((ty+.5)*size/16)),si=(sy*width+sx)*4,di=(ty*16+tx)*4
         crop[di]=source[si];crop[di+1]=source[si+1];crop[di+2]=source[si+2];crop[di+3]=255
       }
-      const vector=grayscale({data:crop,width:16,height:16}), ranked=templates.map(t=>({item:t.item,score:correlation(vector,t.vector)})).sort((a,b)=>b.score-a.score)
+      const vector=grayscale({data:crop,width:16,height:16}), ranked=rankTemplateCandidates(templates,vector)
       const best=ranked[0], second=ranked[1]?.score||0
       if(best && best.score>=threshold*.78) {
         const gate=gateCandidate(best.score,second,margin,threshold)
@@ -108,14 +119,11 @@ async function detect(imageData, manifest=[], settings={}) {
   if(!templates.length) return {detections:[],ignoreRegions:[],stashHeaderTemplates:[],warning:'No usable CDN or in-game templates are loaded.'}
   const cdn=templates.filter(t=>(t.item.sourceType||'cdn')==='cdn'), ingame=templates.filter(t=>t.item.sourceType==='ingame')
   const scales=settings.scales||DEFAULT_SCALES
-  const large=width>=800||height>=600
-  const regions=large?[{x:Math.floor(width*.4),y:0,w:Math.ceil(width*.6),h:height},{x:0,y:0,w:width,h:height}]:[{x:0,y:0,w:width,h:height}]
-  let found=[]
-  for(const region of regions){
-    found.push(...scanRegion(data,width,height,cdn,scales,settings.cdnThreshold??DEFAULT_THRESHOLDS.cdn,settings.minMargin??DEFAULT_MARGIN,region))
-    found.push(...scanRegion(data,width,height,ingame,scales,settings.ingameThreshold??DEFAULT_THRESHOLDS.ingame,settings.minMargin??DEFAULT_MARGIN,region))
-    if(found.length)break
-  }
+  const region=settings.region || {x:0,y:0,w:width,h:height}
+  const found=[
+    ...scanRegion(data,width,height,cdn,scales,settings.cdnThreshold??DEFAULT_THRESHOLDS.cdn,settings.minMargin??DEFAULT_MARGIN,region),
+    ...scanRegion(data,width,height,ingame,scales,settings.ingameThreshold??DEFAULT_THRESHOLDS.ingame,settings.minMargin??DEFAULT_MARGIN,region)
+  ]
   const unique=nonMaxSuppression(found,.45)
   return {detections:unique.map(d=>({...d,needsReview:d.status!=='accepted'})),ignoreRegions:[],stashHeaderTemplates:[]}
 }
