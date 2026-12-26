@@ -1,3 +1,57 @@
+export const POE2_MARKET_CATEGORIES = [
+  { type: 'Currency', label: 'Currency', kind: 'exchange' },
+  { type: 'Fragments', label: 'Fragments', kind: 'exchange' },
+  { type: 'Abyss', label: 'Abyssal Bones', kind: 'exchange' },
+  { type: 'UncutGems', label: 'Uncut Gems', kind: 'exchange' },
+  { type: 'LineageSupportGems', label: 'Lineage Gems', kind: 'exchange' },
+  { type: 'Essences', label: 'Essences', kind: 'exchange' },
+  { type: 'SoulCores', label: 'Soul Cores', kind: 'exchange' },
+  { type: 'Idols', label: 'Idols', kind: 'exchange' },
+  { type: 'Runes', label: 'Runes', kind: 'exchange' },
+  { type: 'Ritual', label: 'Omens', kind: 'exchange' },
+  { type: 'Expedition', label: 'Expedition', kind: 'exchange' },
+  { type: 'Delirium', label: 'Liquid Emotions', kind: 'exchange' },
+  { type: 'Breach', label: 'Catalysts', kind: 'exchange' },
+  { type: 'Verisium', label: 'Verisium', kind: 'exchange' },
+  { type: 'Forgemarks', label: 'Forgemarks & Bloodmarks', kind: 'exchange' },
+  { type: 'UniqueWeapons', label: 'Unique Weapons', kind: 'stash' },
+  { type: 'UniqueArmours', label: 'Unique Armours', kind: 'stash' },
+  { type: 'UniqueAccessories', label: 'Unique Accessories', kind: 'stash' },
+  { type: 'UniqueFlasks', label: 'Unique Flasks', kind: 'stash' },
+  { type: 'UniqueCharms', label: 'Unique Charms', kind: 'stash' },
+  { type: 'UniqueJewels', label: 'Unique Jewels', kind: 'stash' },
+  { type: 'UniqueSanctumRelics', label: 'Unique Relics', kind: 'stash' },
+  { type: 'UniqueTablets', label: 'Unique Tablets', kind: 'stash' },
+  { type: 'PrecursorTablets', label: 'Precursor Tablets', kind: 'stash' }
+]
+const MARKET_CACHE_HOURS = 1
+export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, force = false } = {}) {
+  if (!league || !type) throw Error('A PoE2 league and market category are required')
+  const category = POE2_MARKET_CATEGORIES.find(x => x.type === type)
+  if (!category) throw Error(`Unsupported PoE Ninja category: ${type}`)
+  const cacheKey = `breadcheck-ninja-market:${league}:${type}`
+  if (!force) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
+      if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return cached.items
+    } catch {}
+  }
+  const endpoint = category.kind === 'exchange' ? 'exchange/current/overview' : 'stash/current/item/overview'
+  const url = `https://poe.ninja/poe2/api/economy/${endpoint}?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`
+  const response = await fetcher(url)
+  if (!response.ok) throw Error(`PoE Ninja ${category.label} request failed (${response.status})`)
+  const payload = await response.json()
+  const coreItems = payload?.core?.items || []
+  const coreNames = new Map(coreItems.map(x => [String(x.id), x.name]))
+  const items = (payload?.lines || []).map(line => {
+    const name = line.name || coreNames.get(String(line.id)) || line.baseType || line.detailsId || String(line.id)
+    const id = String(line.itemId ?? line.id ?? line.detailsId ?? name)
+    return { id, name, variant: line.variant || '', baseType: line.baseType || '', detailsId: line.detailsId || '', category: line.category || '', icon: line.icon || '', primaryValue: Number(line.primaryValue ?? line.divineValue ?? 0) || null, listingCount: line.listingCount ?? null, label: [name, line.variant, line.baseType && line.baseType !== name ? line.baseType : ''].filter(Boolean).join(' · ') }
+  }).filter(x => x.name)
+  try { localStorage.setItem(cacheKey, JSON.stringify({ updatedAt: new Date().toISOString(), items })) } catch {}
+  return items.sort((a, b) => a.label.localeCompare(b.label))
+}
+
 const FALLBACK = { league: 'Standard', updatedAt: null, primaryCurrency: 'divine', items: {} }
 const CACHE_KEY = 'breadcheck-price-cache'
 const finitePositive = value => Number.isFinite(Number(value)) && Number(value) > 0
