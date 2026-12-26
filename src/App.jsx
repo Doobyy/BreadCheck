@@ -42,6 +42,7 @@ function Library({ items, samples, prices, setItems, setSamples, flash }) {
     return () => { cancelled = true }
   }, [editing?.marketLink?.type, prices?.league])
   function changeMarketCategory(type) {
+    setMarketOptions([]); setMarketError('')
     const selected = POE2_MARKET_CATEGORIES.find(x => x.type === type)
     setEditing({ ...editing, name: '', variant: '', category: selected?.label || '', marketLink: { provider: 'poe.ninja', type, kind: selected?.kind || 'exchange', marketName: '', itemId: '', detailsId: '' } })
   }
