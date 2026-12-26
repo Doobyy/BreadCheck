@@ -19,7 +19,8 @@ assert.equal(ranked[0].item.itemId, 'a')
 assert.equal(buildRecognitionManifest([{ id: 'a', name: 'A' }], [{ id: 's', itemId: 'a', recognitionImage: 'data:image/png;base64,AA==' }]).length, 1)
 const mockImage = { width: 120, height: 50, data: new Uint8ClampedArray(120 * 50 * 4) }
 const gridSlots = assignDetectionsToGrid(mockImage, [{ itemId: 'a', x: 5, y: 5, w: 8, h: 8, score: .9, status: 'accepted', name: 'A' }], { cols: 12, rows: 5, x: 0, y: 0, w: 100, h: 100 })
-assert.equal(gridSlots.length, 0) // empty cells are not reported without visible content
+assert.equal(gridSlots.length, 1) // recognized objects are included even if occupancy heuristics are inconclusive
+assert.equal(gridSlots[0].itemId, 'a')
 const snap=normalizePoeNinjaOverview({core:{items:[{id:1,name:'Divine Orb'}]},lines:[{id:1,primaryValue:1,secondaryValue:180},{id:2,primaryValue:0.02}]},{league:'Test'})
 assert.equal(quoteItem(snap,'1').divineValue,1)
 assert.equal(quoteItem(snap,'2').divineValue,.02)
