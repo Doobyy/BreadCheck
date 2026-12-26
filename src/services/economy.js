@@ -24,11 +24,34 @@ export const POE2_MARKET_CATEGORIES = [
   { type: 'UniqueTablets', label: 'Unique Tablets', kind: 'stash' },
   { type: 'PrecursorTablets', label: 'Precursor Tablets', kind: 'stash' }
 ]
+
 const MARKET_CACHE_HOURS = 1
+const MARKET_DATA_URL = `${import.meta.env?.BASE_URL || '/'}market-data.json`
+
+export function normalizeMarketEntries(payload = {}) {
+  const coreItems = Array.isArray(payload?.core?.items) ? payload.core.items : []
+  const coreNames = new Map(coreItems.map(item => [String(item.id), item.name]))
+  return (Array.isArray(payload?.lines) ? payload.lines : []).map(line => {
+    const name = line.name || coreNames.get(String(line.id)) || line.baseType || line.detailsId || String(line.id ?? '')
+    const id = String(line.itemId ?? line.id ?? line.detailsId ?? name)
+    return {
+      id,
+      name,
+      variant: line.variant || '',
+      baseType: line.baseType || '',
+      detailsId: line.detailsId || '',
+      category: line.category || '',
+      icon: line.icon || '',
+      primaryValue: Number(line.primaryValue ?? line.divineValue ?? 0) || null,
+      listingCount: line.listingCount ?? null,
+      label: [name, line.variant, line.baseType && line.baseType !== name ? line.baseType : ''].filter(Boolean).join(' · ')
+    }
+  }).filter(item => item.name).sort((a, b) => a.label.localeCompare(b.label))
+}
+
 export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, force = false } = {}) {
   if (!league || !type) throw Error('A PoE2 league and market category are required')
-  const category = POE2_MARKET_CATEGORIES.find(x => x.type === type)
-  if (!category) throw Error(`Unsupported PoE Ninja category: ${type}`)
+  if (!POE2_MARKET_CATEGORIES.some(category => category.type === type)) throw Error(`Unsupported PoE Ninja category: ${type}`)
   const cacheKey = `breadcheck-ninja-market:${league}:${type}`
   if (!force) {
     try {
@@ -36,20 +59,20 @@ export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, forc
       if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return cached.items
     } catch {}
   }
-  const endpoint = category.kind === 'exchange' ? 'exchange/current/overview' : 'stash/current/item/overview'
-  const url = `https://poe.ninja/poe2/api/economy/${endpoint}?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`
-  const response = await fetcher(url)
-  if (!response.ok) throw Error(`PoE Ninja ${category.label} request failed (${response.status})`)
-  const payload = await response.json()
-  const coreItems = payload?.core?.items || []
-  const coreNames = new Map(coreItems.map(x => [String(x.id), x.name]))
-  const items = (payload?.lines || []).map(line => {
-    const name = line.name || coreNames.get(String(line.id)) || line.baseType || line.detailsId || String(line.id)
-    const id = String(line.itemId ?? line.id ?? line.detailsId ?? name)
-    return { id, name, variant: line.variant || '', baseType: line.baseType || '', detailsId: line.detailsId || '', category: line.category || '', icon: line.icon || '', primaryValue: Number(line.primaryValue ?? line.divineValue ?? 0) || null, listingCount: line.listingCount ?? null, label: [name, line.variant, line.baseType && line.baseType !== name ? line.baseType : ''].filter(Boolean).join(' · ') }
-  }).filter(x => x.name)
-  try { localStorage.setItem(cacheKey, JSON.stringify({ updatedAt: new Date().toISOString(), items })) } catch {}
-  return items.sort((a, b) => a.label.localeCompare(b.label))
+
+  // GitHub Pages is static hosting: read the hourly server-fetched catalogue from the same origin.
+  const response = await fetcher(MARKET_DATA_URL, { cache: 'no-cache' })
+  if (!response.ok) throw Error(`Market catalogue unavailable (${response.status}). Reload BreadCheck or try again shortly.`)
+  const catalogue = await response.json()
+  const items = catalogue?.leagues?.[league]?.[type]
+  if (!Array.isArray(items)) {
+    const available = Object.keys(catalogue?.leagues || {})
+    throw Error(available.length
+      ? `No ${type} catalogue found for ${league}. Available league: ${available.join(', ')}.`
+      : 'The market catalogue is empty. The scheduled market-data refresh may have failed.')
+  }
+  try { localStorage.setItem(cacheKey, JSON.stringify({ updatedAt: catalogue.generatedAt || new Date().toISOString(), items })) } catch {}
+  return items
 }
 
 const FALLBACK = { league: 'Standard', updatedAt: null, primaryCurrency: 'divine', items: {} }
