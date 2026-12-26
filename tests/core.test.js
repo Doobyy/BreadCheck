@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance } from '../src/workers/matcher.worker.js'
+import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates } from '../src/workers/matcher.worker.js'
+import { buildRecognitionManifest, assignDetectionsToGrid } from '../src/services/scanner.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, normalizeMarketEntries, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
@@ -8,6 +9,18 @@ assert.equal(gateCandidate(.90,.80,.05,.93).accepted,false)
 assert.equal(tieBreakRoman([{score:.99,romanNumeralGroup:'tier'},{score:.98,romanNumeralGroup:'tier'}],.05,.82).needsReview,true)
 const pixels={width:3,height:2,data:new Uint8ClampedArray([255,0,0,255,0,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255,0,0,0,255])}
 assert.equal(hammingDistance(differenceHash(pixels),differenceHash(pixels)),0)
+const ranked = rankTemplateCandidates([
+  { item: { itemId: 'a', name: 'A' }, vector: [1, 0] },
+  { item: { itemId: 'a', name: 'A second sample' }, vector: [.99, .01] },
+  { item: { itemId: 'b', name: 'B' }, vector: [0, 1] }
+], [1, 0])
+assert.equal(ranked.length, 2)
+assert.equal(ranked[0].item.itemId, 'a')
+assert.equal(buildRecognitionManifest([{ id: 'a', name: 'A' }], [{ id: 's', itemId: 'a', recognitionImage: 'data:image/png;base64,AA==' }]).length, 1)
+const mockImage = { width: 120, height: 50, data: new Uint8ClampedArray(120 * 50 * 4) }
+const gridSlots = assignDetectionsToGrid(mockImage, [{ itemId: 'a', x: 5, y: 5, w: 8, h: 8, score: .9, status: 'accepted', name: 'A' }], { cols: 12, rows: 5, x: 0, y: 0, w: 100, h: 100 })
+assert.equal(gridSlots.length, 1) // recognized objects are included even if occupancy heuristics are inconclusive
+assert.equal(gridSlots[0].itemId, 'a')
 const snap=normalizePoeNinjaOverview({core:{items:[{id:1,name:'Divine Orb'}]},lines:[{id:1,primaryValue:1,secondaryValue:180},{id:2,primaryValue:0.02}]},{league:'Test'})
 assert.equal(quoteItem(snap,'1').divineValue,1)
 assert.equal(quoteItem(snap,'2').divineValue,.02)

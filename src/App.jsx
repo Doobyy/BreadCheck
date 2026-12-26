@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { deleteItem, deleteSample, deleteScan, getItems, getSamples, getScans, saveItem, saveSample, saveScan } from './services/db'
 import { loadSnapshot, quoteItem, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from './services/economy'
+import { recognizeStash } from './services/scanner'
 import './styles.css'
 import './crop.css'
 
@@ -13,16 +14,58 @@ export default function App() {
   useEffect(() => { Promise.all([getItems(), getSamples(), getScans(), loadSnapshot()]).then(([i, s, h, p]) => { setItems(i); setSamples(s); setScans(h); setPrices(p) }).catch(() => flash('Browser storage is unavailable.')) }, [])
   function flash(message) { setToast(message); setTimeout(() => setToast(''), 2600) }
   async function refreshPrices() { const next = await loadSnapshot(); setPrices(next); flash(next.stale ? 'Using cached price data.' : 'Price snapshot refreshed.') }
-  return <div className="app"><header><div className="brand"><span className="brand-mark">◈</span><div><h1>BREADCHECK</h1><span>POE2 STASH VALUATION</span></div></div><span className="status"><i/> LOCAL-FIRST</span></header><nav>{[['scanner','Scanner'],['library','Library'],['prices','Prices'],['history','History']].map(([id, label]) => <button className={tab === id ? 'nav-active' : ''} onClick={() => setTab(id)} key={id}>{label}</button>)}</nav><main>{tab === 'scanner' && <Scanner items={items} prices={prices} onSaved={scan => { setScans([scan, ...scans]); flash('Scan saved to history.') }} />}{tab === 'library' && <Library items={items} samples={samples} prices={prices} setItems={setItems} setSamples={setSamples} flash={flash} />}{tab === 'prices' && <Prices items={items} prices={prices} setItems={setItems} refresh={refreshPrices} flash={flash} />}{tab === 'history' && <History scans={scans} setScans={setScans} flash={flash} />}</main>{toast && <div className="toast">{toast}</div>}<footer>INDEXEDDB · BROWSER LOCAL · NO PAID BACKEND</footer></div>
+  return <div className="app"><header><div className="brand"><span className="brand-mark">◈</span><div><h1>BREADCHECK</h1><span>POE2 STASH VALUATION</span></div></div><span className="status"><i/> LOCAL-FIRST</span></header><nav>{[['scanner','Scanner'],['library','Library'],['prices','Prices'],['history','History']].map(([id, label]) => <button className={tab === id ? 'nav-active' : ''} onClick={() => setTab(id)} key={id}>{label}</button>)}</nav><main>{tab === 'scanner' && <Scanner items={items} samples={samples} prices={prices} onSaved={scan => { setScans([scan, ...scans]); flash('Scan saved to history.') }} />}{tab === 'library' && <Library items={items} samples={samples} prices={prices} setItems={setItems} setSamples={setSamples} flash={flash} />}{tab === 'prices' && <Prices items={items} prices={prices} setItems={setItems} refresh={refreshPrices} flash={flash} />}{tab === 'history' && <History scans={scans} setScans={setScans} flash={flash} />}</main>{toast && <div className="toast">{toast}</div>}<footer>INDEXEDDB · BROWSER LOCAL · NO PAID BACKEND</footer></div>
 }
 
-function Scanner({ items, prices, onSaved }) {
-  const input = useRef(), imgRef = useRef(), [image, setImage] = useState(null), [grid, setGrid] = useState({ cols: 12, rows: 5 }), [slots, setSlots] = useState([]), [notice, setNotice] = useState('Paste, drop, or upload a full stash screenshot.')
-  async function ingest(file) { if (!file?.type.startsWith('image/')) return; setImage(await readFile(file)); setSlots([]); setNotice('Screenshot loaded. Set the grid and detect occupied slots.') }
-  useEffect(() => { const onPaste = e => { const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/')); if (file) ingest(file) }; window.addEventListener('paste', onPaste); return () => window.removeEventListener('paste', onPaste) })
-  function detect() { const img = imgRef.current; if (!img) return; const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; const ctx = canvas.getContext('2d'), cellW = canvas.width / grid.cols, cellH = canvas.height / grid.rows, result = []; for (let row = 0; row < grid.rows; row++) for (let col = 0; col < grid.cols; col++) { const px = cellW * .18, py = cellH * .18, data = ctx.getImageData(col * cellW + px, row * cellH + py, Math.max(1, cellW - px * 2), Math.max(1, cellH - py * 2)).data; let sum = 0; for (let i = 0; i < data.length; i += 16) sum += data[i] + data[i + 1] + data[i + 2]; if (sum / Math.max(1, data.length / 16) > 38) result.push({ id: uid(), slot: `${row + 1}:${col + 1}`, itemId: '', qty: '', identityConfidence: 0, quantityConfidence: 0 }) } setSlots(result); setNotice(`${result.length} occupied-looking slots found. Review identity and quantity.`) }
-  function save() { const detections = slots.map(s => ({ ...s, item: items.find(i => i.id === s.itemId)?.name || 'Unknown item' })), grouped = {}; detections.forEach(d => { if (d.itemId && d.qty !== '') { const item = items.find(i => i.id === d.itemId), q = quoteItem(prices, item?.marketLink?.marketName); grouped[d.itemId] ||= { itemId: d.itemId, name: item.name, quantity: 0, unitPrice: q.divineValue, priced: q.priced }; grouped[d.itemId].quantity += Number(d.qty) } }); onSaved({ id: uid(), createdAt: Date.now(), screenshot: image, grid, detections, aggregates: Object.values(grouped), priceSnapshot: prices }) }
-  return <section><div className="eyebrow">/ SCANNER</div><div className="panel"><div className="panel-head"><div><small>PASS 1 · GRID AND IDENTITY</small><h2>Scan a stash screenshot</h2></div><span className="muted">Pass 2 quantity review is separate</span></div><div className="dropzone" onClick={() => input.current.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); ingest(e.dataTransfer.files[0]) }}><input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => ingest(e.target.files[0])} />{image ? <img ref={imgRef} src={image} onLoad={detect} alt="stash screenshot" /> : <><strong>Drop or click to upload a stash screenshot</strong><span>PNG, JPG, JPEG, WebP · clipboard paste is supported</span></>}</div><div className="toolbar"><label>Columns <input type="number" min="1" max="30" value={grid.cols} onChange={e => setGrid({ ...grid, cols: Number(e.target.value) || 1 })} /></label><label>Rows <input type="number" min="1" max="20" value={grid.rows} onChange={e => setGrid({ ...grid, rows: Number(e.target.value) || 1 })} /></label><button className="primary" onClick={detect} disabled={!image}>DETECT SLOTS</button><span className="notice-inline">{notice}</span></div>{slots.length > 0 && <div className="review"><div className="review-head">{slots.length} SLOTS · {slots.filter(s => s.itemId).length} IDENTIFIED · {slots.filter(s => s.qty === '').length} QUANTITIES NEED REVIEW</div><table><thead><tr><th>SLOT</th><th>CANONICAL ITEM</th><th>QTY</th><th>IDENTITY</th></tr></thead><tbody>{slots.map(s => <tr key={s.id}><td>{s.slot}</td><td><select value={s.itemId} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, itemId: e.target.value } : x))}><option value="">Unknown / select…</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ` · ${i.variant}` : ''}</option>)}</select></td><td><input className="cell-input" inputMode="numeric" value={s.qty} placeholder="unreadable" onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, qty: e.target.value.replace(/[^0-9]/g, '') } : x))} /></td><td>{s.itemId ? <span className="review-badge">REVIEW</span> : <span className="unknown">UNKNOWN</span>}</td></tr>)}</tbody></table><button className="primary" onClick={save}>SAVE SCAN</button></div>}</div></section>
+function Scanner({ items, samples = [], prices, onSaved }) {
+  const input = useRef(), [image, setImage] = useState(null)
+  const [grid, setGrid] = useState({ cols: 12, rows: 5, x: 0, y: 0, w: 100, h: 100 })
+  const [slots, setSlots] = useState([]), [notice, setNotice] = useState('Paste, drop, or upload a full stash screenshot. Set the grid overlay to the stash area before scanning.')
+  const [scanning, setScanning] = useState(false)
+  async function ingest(file) {
+    if (!file?.type.startsWith('image/')) return
+    setImage(await readFile(file)); setSlots([])
+    setNotice('Screenshot loaded. Set the stash grid bounds, then detect.')
+  }
+  useEffect(() => {
+    const onPaste = e => {
+      const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'))
+      if (file) { e.preventDefault(); ingest(file) }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+  async function detect() {
+    if (!image || scanning) return
+    setScanning(true); setSlots([])
+    setNotice('Comparing screenshot against saved Library samples…')
+    try {
+      const result = await recognizeStash({ image, items, samples, grid })
+      setSlots(result.slots)
+      const identified = result.slots.filter(slot => slot.itemId).length
+      setNotice(`${result.slots.length} occupied slots · ${identified} matched to Library · ${result.slots.length - identified} need review.${result.warning ? ` ${result.warning}` : ''}`)
+      if (!result.slots.length) setNotice('No occupied slots found. Check the grid bounds (X/Y/width/height) and try again.')
+    } catch (error) {
+      setNotice(error.message || 'Recognition failed. Check the screenshot and saved Library samples.')
+    } finally { setScanning(false) }
+  }
+  function updateGrid(key, value) {
+    setGrid(current => ({ ...current, [key]: Math.max(0, Math.min(key === 'cols' ? 30 : key === 'rows' ? 20 : 100, Number(value) || 0)) }))
+  }
+  function save() {
+    const detections = slots.map(s => ({ ...s, item: items.find(i => i.id === s.itemId)?.name || 'Unknown item' }))
+    const grouped = {}
+    detections.forEach(d => {
+      if (d.itemId && d.qty !== '') {
+        const item = items.find(i => i.id === d.itemId), q = quoteItem(prices, item?.marketLink?.marketName)
+        grouped[d.itemId] ||= { itemId: d.itemId, name: item.name, quantity: 0, unitPrice: q.divineValue, priced: q.priced }
+        grouped[d.itemId].quantity += Number(d.qty)
+      }
+    })
+    onSaved({ id: uid(), createdAt: Date.now(), screenshot: image, grid, detections, aggregates: Object.values(grouped), priceSnapshot: prices })
+  }
+  const gridStyle = { left: `${grid.x}%`, top: `${grid.y}%`, width: `${grid.w}%`, height: `${grid.h}%`, gridTemplateColumns: `repeat(${grid.cols}, 1fr)`, gridTemplateRows: `repeat(${grid.rows}, 1fr)` }
+  return <section><div className="eyebrow">/ SCANNER</div><div className="panel"><div className="panel-head"><div><small>PASS 1 · GRID AND IDENTITY</small><h2>Scan a stash screenshot</h2></div><span className="muted">Identity matching uses saved Library crops</span></div><div className="dropzone" onClick={() => input.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); ingest(e.dataTransfer.files[0]) }}><input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => ingest(e.target.files[0])} />{image ? <div className="scan-preview"><img src={image} alt="stash screenshot" /><div className="scan-grid-overlay" style={gridStyle}>{Array.from({length:grid.cols * grid.rows},(_,i)=><span key={i}/>)}</div></div> : <><strong>Drop or click to upload a stash screenshot</strong><span>PNG, JPG, JPEG, WebP · clipboard paste is supported</span></>}</div><div className="toolbar scan-toolbar"><label>Columns <input type="number" min="1" max="30" value={grid.cols} onChange={e => updateGrid('cols',e.target.value)} /></label><label>Rows <input type="number" min="1" max="20" value={grid.rows} onChange={e => updateGrid('rows',e.target.value)} /></label><label>Grid X % <input type="number" min="0" max="100" value={grid.x} onChange={e => updateGrid('x',e.target.value)} /></label><label>Grid Y % <input type="number" min="0" max="100" value={grid.y} onChange={e => updateGrid('y',e.target.value)} /></label><label>Width % <input type="number" min="1" max="100" value={grid.w} onChange={e => updateGrid('w',e.target.value)} /></label><label>Height % <input type="number" min="1" max="100" value={grid.h} onChange={e => updateGrid('h',e.target.value)} /></label><button className="primary" onClick={detect} disabled={!image || scanning}>{scanning ? 'SCANNING…' : 'DETECT SLOTS'}</button><span className="notice-inline">{notice}</span></div>{slots.length > 0 && <div className="review"><div className="review-head">{slots.length} SLOTS · {slots.filter(s => s.itemId).length} IDENTIFIED · {slots.filter(s => !s.itemId).length} NEED REVIEW · QUANTITY OCR NOT YET RUN</div><table><thead><tr><th>SLOT</th><th>CANONICAL ITEM</th><th>QTY</th><th>IDENTITY</th></tr></thead><tbody>{slots.map(s => <tr key={s.id}><td>{s.slot}</td><td><select value={s.itemId} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, itemId: e.target.value } : x))}><option value="">Unknown / select…</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ` · ${i.variant}` : ''}</option>)}</select>{s.matchName && <small className="match-detail">MATCH: {s.matchName} · {(s.identityConfidence * 100).toFixed(0)}%</small>}</td><td><input className="cell-input" inputMode="numeric" value={s.qty} placeholder="unreadable" onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, qty: e.target.value.replace(/[^0-9]/g, '') } : x))} /></td><td>{s.itemId ? <span className="review-badge">{s.status === 'accepted' ? 'MATCHED' : 'REVIEW'}</span> : <span className="unknown">UNKNOWN</span>}</td></tr>)}</tbody></table><button className="primary" onClick={save}>SAVE SCAN</button></div>}</div></section>
 }
 
 function Library({ items, samples, prices, setItems, setSamples, flash }) {
