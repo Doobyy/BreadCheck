@@ -71,6 +71,7 @@ export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, forc
       ? `No ${type} catalogue found for ${league}. Available league: ${available.join(', ')}.`
       : 'The market catalogue is empty. The scheduled market-data refresh may have failed.')
   }
+  if (items.length === 0) throw Error(`No current market entries were returned for ${type} in ${league}. Try another category later.`)
   try { localStorage.setItem(cacheKey, JSON.stringify({ updatedAt: catalogue.generatedAt || new Date().toISOString(), items })) } catch {}
   return items
 }
