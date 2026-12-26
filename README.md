@@ -1,16 +1,31 @@
 # BreadCheck
 
-PoE2 loot snip and Div/hr tracker. It is a Vite static app and deploys to GitHub Pages through the included workflow.
+A Path of Exile 2 stash-scanning and valuation application.
 
-## Local development
+This branch is a clean MVP rebuild baseline. The previous prototype application code has intentionally been removed because its matcher, library, quantity reader, and pricing flow were not sufficiently functional to build on.
+
+## Development
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Do not open the source `index.html` directly from the file system: JSX imports require Vite. For a production preview, run `npm run build` and serve the `dist` folder with a static server.
+Production build:
 
-## GitHub Pages
+```bash
+npm run build
+npm run preview
+```
 
-Push to `main`, then enable **Settings → Pages → GitHub Actions** once. The workflow builds `dist` with the relative `./` base required for repository pages.
+## Deployment
+
+GitHub Pages is deployed by `.github/workflows/deploy.yml` using the generated `dist/` directory. The Vite configuration uses a relative base so repository assets resolve under `/BreadCheck/`.
+
+GitHub repository settings must use **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+
+## Product goal
+
+Paste a PoE2 stash screenshot, identify each occupied item slot, read each stack quantity independently, aggregate matching canonical items, link those items to PoE Ninja market entries, and calculate the stash value in Divine Orbs.
+
+See `CODEX_START_HERE.md` for the rebuild guardrails.

@@ -1,12 +1,12 @@
 {
-  "name": "poe2-snip-div-hour-tracker",
+  "name": "breadcheck",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node tests/core.test.js"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",

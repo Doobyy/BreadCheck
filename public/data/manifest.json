@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "spriteSheet": "icons-placeholder.png",
-  "icons": [
-    { "id": "divine-orb", "name": "Divine Orb", "poeNinjaKey": "Divine Orb", "x": 0, "y": 0, "w": 44, "h": 44, "alphaMaskRef": null, "romanNumeralGroup": null, "numeralCrop": null },
-    { "id": "exalted-orb", "name": "Exalted Orb", "poeNinjaKey": "Exalted Orb", "x": 44, "y": 0, "w": 44, "h": 44, "alphaMaskRef": null, "romanNumeralGroup": null, "numeralCrop": null },
-    { "id": "chaos-orb", "name": "Chaos Orb", "poeNinjaKey": "Chaos Orb", "x": 88, "y": 0, "w": 44, "h": 44, "alphaMaskRef": null, "romanNumeralGroup": null, "numeralCrop": null }
-  ]
-}
