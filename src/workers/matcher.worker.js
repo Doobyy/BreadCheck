@@ -60,7 +60,7 @@ function correlation(a,b) { let score=0; for(let i=0;i<a.length;i++)score+=a[i]*
 export function rankTemplateCandidates(templates, vector) {
   const byItem = new Map()
   for (const template of templates) {
-    const itemId = template.item.id || template.item.itemId
+    const itemId = template.item.itemId || template.item.id
     if (!itemId) continue
     const score = correlation(vector, template.vector)
     const previous = byItem.get(itemId)
@@ -92,7 +92,7 @@ async function prepareTemplates(manifest) {
 }
 function scanRegion(source, width, height, templates, scales, threshold, margin, region) {
   const candidates=[]
-  const stride=4
+  const stride=6
   for(const size of scales) {
     if(size>width||size>height)continue
     const endX=Math.min(width-size,region.x+region.w-size), endY=Math.min(height-size,region.y+region.h-size)
@@ -106,7 +106,7 @@ function scanRegion(source, width, height, templates, scales, threshold, margin,
       const best=ranked[0], second=ranked[1]?.score||0
       if(best && best.score>=threshold*.78) {
         const gate=gateCandidate(best.score,second,margin,threshold)
-        candidates.push({itemId:best.item.id||best.item.itemId,name:best.item.name||best.item.id,x,y,w:size,h:size,score:best.score,margin:gate.margin,confidence:best.score,qty:1,status:gate.accepted?'accepted':'review',sourceType:best.item.sourceType||'cdn',romanNumeralGroup:best.item.romanNumeralGroup||null,color:gate.accepted?'#54d69a':'#e6b45b'})
+        candidates.push({itemId:best.item.itemId||best.item.id,name:best.item.name||best.item.id,x,y,w:size,h:size,score:best.score,margin:gate.margin,confidence:best.score,qty:1,status:gate.accepted?'accepted':'review',sourceType:best.item.sourceType||'cdn',romanNumeralGroup:best.item.romanNumeralGroup||null,color:gate.accepted?'#54d69a':'#e6b45b'})
       }
     }
   }
