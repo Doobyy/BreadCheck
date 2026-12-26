@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance } from '../src/workers/matcher.worker.js'
-import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
+import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, normalizeMarketEntries, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
 assert.equal(gateCandidate(.96,.94,.05,.82).accepted,false)
@@ -19,15 +19,25 @@ assert.equal(quoteItem(manual,'x').divineValue,2)
 
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'Currency' && x.kind === 'exchange'), true)
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'UniqueWeapons' && x.kind === 'stash'), true)
+const parsedMarketEntries = normalizeMarketEntries({
+  core: { items: [{ id: 'greater-exalted-orb', name: 'Greater Exalted Orb' }] },
+  lines: [{ id: 'greater-exalted-orb', primaryValue: 0.1 }]
+})
+assert.equal(parsedMarketEntries[0].name, 'Greater Exalted Orb')
+assert.equal(parsedMarketEntries[0].label, 'Greater Exalted Orb')
+
 const marketEntries = await loadPoeNinjaCategory({
   league: 'Test League',
   type: 'Currency',
   fetcher: async url => {
-    assert.match(url, /exchange\/current\/overview/)
-    return { ok: true, json: async () => ({ core: { items: [{ id: 7, name: 'Greater Exalted Orb' }] }, lines: [{ id: 7, primaryValue: 0.1 }] }) }
+    assert.match(url, /market-data\.json/)
+    return { ok: true, json: async () => ({
+      generatedAt: new Date().toISOString(),
+      leagues: { 'Test League': { Currency: parsedMarketEntries } }
+    }) }
   }
 })
 assert.equal(marketEntries[0].name, 'Greater Exalted Orb')
-assert.equal(marketEntries[0].label, 'Greater Exalted Orb')
+assert.equal(marketEntries[0].id, 'greater-exalted-orb')
 
 console.log('core tests passed')
