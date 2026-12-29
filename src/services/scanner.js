@@ -119,7 +119,7 @@ export async function recognizeStash({image,items,samples,onProgress}={}) {
     const cleanup=()=>worker.terminate()
     worker.onmessage=event=>{if(event.data.requestId!==requestId)return;cleanup();if(event.data.type==='error')reject(new Error(event.data.error||'Recognition worker failed.'));else resolve(event.data.result)}
     worker.onerror=event=>{cleanup();reject(new Error(event.message||'Recognition worker could not start.'))}
-    worker.postMessage({type:'detect',requestId,imageData,manifest,cells:grid.cells,settings:{cdnThreshold:.74,minMargin:.025}})
+    worker.postMessage({type:'detect',requestId,imageData,manifest,cells:grid.cells,settings:{cdnThreshold:.84,minMargin:.08}})
   })
   const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
   return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
