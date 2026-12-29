@@ -56,11 +56,22 @@ export function detectAxisGridLines(profile,count,minPitch,maxPitch) {
 }
 export function detectStashGrid(imageData) {
   const {width,height}=imageData
-  const x=detectAxisGridLines(axisEdgeProfile(imageData,'x',.16,.88),13,width/52,Math.min(width/7,260))
-  const y=detectAxisGridLines(axisEdgeProfile(imageData,'y',.12,.92),6,height/55,Math.min(height/3.2,240))
+  const xProfile=axisEdgeProfile(imageData,'x',.16,.88)
+  const yProfile=axisEdgeProfile(imageData,'y',.12,.92)
+  // Stash cells are square: solve both axes together at one shared pitch.
+  // Independent searches can mistake repeated icon-art edges for a smaller grid.
+  const maxPitch=Math.floor(Math.min((width-8)/12,(height-8)/5,260,240))
+  let best=null
+  for(let pitch=12;pitch<=maxPitch;pitch++){
+    const x=detectAxisGridLines(xProfile,13,pitch,pitch)
+    const y=detectAxisGridLines(yProfile,6,pitch,pitch)
+    if(!x||!y)continue
+    const score=x.strength+y.strength
+    if(!best||score>best.score)best={x,y,score}
+  }
+  const x=best?.x,y=best?.y
   if(!x||!y){
-    const missing=[!x&&'vertical',!y&&'horizontal'].filter(Boolean).join(' and ')
-    throw new Error(`Could not confidently locate the stash's ${missing} grid lines. Use a full, unobstructed stash screenshot with the grid visible.`)
+    throw new Error("Could not confidently locate a complete square-cell stash grid. Use a full, unobstructed stash screenshot with the grid visible.")
   }
   const cells=[]
   for(let row=0;row<5;row++)for(let col=0;col<12;col++)cells.push({row,col,x:x.lines[col],y:y.lines[row],w:x.lines[col+1]-x.lines[col],h:y.lines[row+1]-y.lines[row]})
