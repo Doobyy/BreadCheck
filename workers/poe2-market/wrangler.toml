@@ -1,0 +1,12 @@
+name = "breadcheck-poe2-market"
+main = "worker.js"
+compatibility_date = "2026-12-29"
+workers_dev = true
+
+# Create a KV namespace in Cloudflare, then replace the placeholder ID below.
+[[kv_namespaces]]
+binding = "MARKET_CACHE"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[triggers]
+crons = ["*/15 * * * *"]
