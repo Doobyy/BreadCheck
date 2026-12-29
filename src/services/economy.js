@@ -65,7 +65,7 @@ export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, forc
   if (!force) {
     try {
       const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
-      if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return completeMarketCatalogue(cached.items, type)
+      if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return cached.items
     } catch {}
   }
 
