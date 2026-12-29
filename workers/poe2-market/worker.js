@@ -61,10 +61,15 @@ export default {
         const league = requiredLeague(url);
         const categories = {};
         const meta = {};
-        for (const type of requestedCategories(url)) {
-          const result = await getCategory(env, league, type);
-          categories[type] = result.data;
-          meta[type] = result.meta;
+        const types = requestedCategories(url);
+        // Keep cold-start catalogue requests bounded while avoiding a long serial fetch.
+        for (let i = 0; i < types.length; i += 3) {
+          const batch = types.slice(i, i + 3);
+          const results = await Promise.all(batch.map(type => getCategory(env, league, type)));
+          batch.forEach((type, index) => {
+            categories[type] = results[index].data;
+            meta[type] = results[index].meta;
+          });
         }
         return json({
           ok: true, league, generatedAt: new Date().toISOString(),
@@ -208,21 +213,25 @@ async function refreshScheduledMarkets(env) {
 }
 
 async function fetchJson(url) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-      signal: controller.signal
-    });
-    if (!response.ok) throw new Error(`Upstream HTTP ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    if (error.name === "AbortError") throw new Error("Upstream request timed out");
-    throw error;
-  } finally {
-    clearTimeout(timeout);
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error("Upstream HTTP " + response.status);
+      return await response.json();
+    } catch (error) {
+      lastError = error.name === "AbortError" ? new Error("Upstream request timed out") : error;
+      if (attempt < 3) await sleep(attempt * 400);
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  throw lastError || new Error("Upstream request failed");
 }
 
 export function normalizeLeagues(payload) {
@@ -230,7 +239,7 @@ export function normalizeLeagues(payload) {
   return list.map((entry, index) => ({
     id: String(entry?.id || entry?.name || "").trim(),
     name: String(entry?.name || entry?.id || "").trim(),
-    current: index === 0 || Boolean(entry?.current)
+    current: Boolean(entry?.current || entry?.category?.current)
   })).filter(x => x.id);
 }
 
