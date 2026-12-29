@@ -63,7 +63,7 @@ export function detectStashGrid(imageData) {
   const maxPitch=Math.floor(Math.min((width-8)/12,(height-8)/5,260,240))
   // A real stash grid should occupy most of the screenshot, not a small
   // coincidental patch of repeated artwork in one corner.
-  const minPitch=Math.ceil(Math.max(width*.72/12,height*.68/5,12))
+  const minPitch=Math.ceil(Math.max(width*.80/12,height*.78/5,12))
   let best=null
   for(let pitch=minPitch;pitch<=maxPitch;pitch++){
     const x=detectAxisGridLines(xProfile,13,pitch,pitch)
