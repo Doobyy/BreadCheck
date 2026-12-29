@@ -1,0 +1,8 @@
+{
+  "name": "breadcheck-poe2-market-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
