@@ -39,11 +39,15 @@ assert.equal(quoteItem(manual,'x').divineValue,2)
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'Currency' && x.kind === 'exchange'), true)
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'UniqueWeapons' && x.kind === 'stash'), true)
 const parsedMarketEntries = normalizeMarketEntries({
-  core: { items: [{ id: 'greater-exalted-orb', name: 'Greater Exalted Orb' }] },
+  core: { items: [
+    { id: 'greater-exalted-orb', name: 'Greater Exalted Orb', icon: 'greater.png' },
+    { id: 'orb-of-augmentation', name: 'Orb of Augmentation', icon: 'augmentation.png' }
+  ] },
   lines: [{ id: 'greater-exalted-orb', primaryValue: 0.1 }]
 })
-assert.equal(parsedMarketEntries[0].name, 'Greater Exalted Orb')
-assert.equal(parsedMarketEntries[0].label, 'Greater Exalted Orb')
+assert.equal(parsedMarketEntries.find(item => item.name === 'Greater Exalted Orb').label, 'Greater Exalted Orb')
+assert.equal(parsedMarketEntries.find(item => item.name === 'Orb of Augmentation').priced, false)
+assert.equal(parsedMarketEntries.find(item => item.name === 'Orb of Augmentation').icon, 'augmentation.png')
 
 const marketEntries = await loadPoeNinjaCategory({
   league: 'Test League',
