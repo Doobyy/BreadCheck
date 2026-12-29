@@ -17,11 +17,11 @@ const ranked = rankTemplateCandidates([
 assert.equal(ranked.length, 2)
 assert.equal(ranked[0].item.itemId, 'a')
 assert.equal(buildRecognitionManifest([{ id: 'a', name: 'A' }], [{ id: 's', itemId: 'a', recognitionImage: 'data:image/png;base64,AA==' }]).length, 1)
-const syntheticProfile = new Float32Array(150)
-for (let i = 0; i < 13; i++) syntheticProfile[15 + i * 10] = 20
-const detectedLines = detectAxisGridLines(syntheticProfile, 13, 10, 10)
+const syntheticProfile = new Float32Array(250)
+for (let i = 0; i < 13; i++) syntheticProfile[20 + i * 15] = 20
+const detectedLines = detectAxisGridLines(syntheticProfile, 13, 15, 15)
 assert.equal(detectedLines.lines.length, 13)
-assert.equal(detectedLines.lines[0], 15)
+assert.equal(detectedLines.lines[0], 20)
 const mockImage = { width: 120, height: 50, data: new Uint8ClampedArray(120 * 50 * 4) }
 const testCells = Array.from({ length: 60 }, (_, index) => ({ row: Math.floor(index / 12), col: index % 12, x: (index % 12) * 10, y: Math.floor(index / 12) * 10, w: 10, h: 10 }))
 const gridSlots = assignDetectionsToGrid(mockImage, [{ itemId: 'a', cellIndex: 0, score: .9, status: 'accepted', name: 'A' }], { cells: testCells })
