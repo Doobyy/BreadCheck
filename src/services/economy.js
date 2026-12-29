@@ -27,56 +27,33 @@ export const POE2_MARKET_CATEGORIES = [
 
 const MARKET_CACHE_HOURS = 1
 
-// The exchange feed is a price feed, not a complete recognition catalogue.
-// Keep common PoE2 currency bases selectable even when no quote is published.
-const CURRENCY_CATALOG = [
-  'Scroll of Wisdom', 'Orb of Transmutation', 'Orb of Augmentation',
-  'Regal Orb', 'Orb of Alchemy', 'Exalted Orb', 'Chaos Orb', 'Vaal Orb',
-  'Divine Orb', 'Orb of Chance', 'Orb of Annulment', "Arcanist's Etcher",
-  "Armourer's Scrap", "Blacksmith's Whetstone", "Artificer's Orb",
-  "Gemcutter's Prism", "Glassblower's Bauble", "Lesser Jeweller's Orb",
-  "Greater Jeweller's Orb", "Perfect Jeweller's Orb",
-  'Greater Orb of Transmutation', 'Perfect Orb of Transmutation',
-  'Greater Orb of Augmentation', 'Perfect Orb of Augmentation',
-  'Greater Regal Orb', 'Perfect Regal Orb', 'Greater Exalted Orb',
-  'Perfect Exalted Orb', 'Greater Chaos Orb', 'Perfect Chaos Orb',
-  'Transmutation Shard', 'Regal Shard', 'Chance Shard', "Artificer's Shard",
-  'Exalted Shard', 'Chaos Shard', 'Mirror Shard', 'Fracturing Orb',
-  "Hinekora's Lock", 'Mirror of Kalandra'
-].map(name => ({
-  id: `catalog:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-  name, variant: '', baseType: name, detailsId: '', category: 'Currency',
-  primaryValue: null, listingCount: null, label: name, catalogOnly: true
-}))
-
-function completeMarketCatalogue(items, type) {
-  if (type !== 'Currency') return items
-  const byName = new Map(items.map(item => [item.name.toLowerCase(), item]))
-  for (const item of CURRENCY_CATALOG) {
-    if (!byName.has(item.name.toLowerCase())) byName.set(item.name.toLowerCase(), item)
-  }
-  return [...byName.values()].sort((a, b) => a.label.localeCompare(b.label))
-}
-
 const MARKET_DATA_URL = `${import.meta.env?.BASE_URL || '/'}market-data.json`
 
 export function normalizeMarketEntries(payload = {}) {
+  // The overview separates exchange-price lines from currency metadata.
+  // Merge both so items without an active quote are still selectable.
   const coreItems = Array.isArray(payload?.core?.items) ? payload.core.items : []
-  const coreNames = new Map(coreItems.map(item => [String(item.id), item.name]))
-  return (Array.isArray(payload?.lines) ? payload.lines : []).map(line => {
-    const name = line.name || coreNames.get(String(line.id)) || line.baseType || line.detailsId || String(line.id ?? '')
-    const id = String(line.itemId ?? line.id ?? line.detailsId ?? name)
+  const lines = Array.isArray(payload?.lines) ? payload.lines : []
+  const lineById = new Map(lines.map(line => [String(line.id), line]))
+  const coreById = new Map(coreItems.map(item => [String(item.id), item]))
+  const ids = new Set([...coreById.keys(), ...lineById.keys()])
+  return [...ids].map(id => {
+    const core = coreById.get(id) || {}
+    const line = lineById.get(id) || {}
+    const name = line.name || core.name || line.baseType || line.detailsId || String(id)
+    const price = Number(line.primaryValue ?? 0)
     return {
-      id,
+      id: String(line.itemId ?? line.id ?? core.id ?? id),
       name,
-      variant: line.variant || '',
-      baseType: line.baseType || '',
-      detailsId: line.detailsId || '',
-      category: line.category || '',
-      icon: line.icon || '',
-      primaryValue: Number(line.primaryValue ?? line.divineValue ?? 0) || null,
+      variant: line.variant || core.variant || '',
+      baseType: line.baseType || core.baseType || name,
+      detailsId: line.detailsId || core.detailsId || '',
+      category: line.category || core.category || 'Currency',
+      icon: line.icon || core.icon || '',
+      primaryValue: price > 0 ? price : null,
       listingCount: line.listingCount ?? null,
-      label: [name, line.variant, line.baseType && line.baseType !== name ? line.baseType : ''].filter(Boolean).join(' · ')
+      priced: Number.isFinite(price) && price > 0,
+      label: [name, line.variant || core.variant, line.baseType && line.baseType !== name ? line.baseType : ''].filter(Boolean).join(' · ')
     }
   }).filter(item => item.name).sort((a, b) => a.label.localeCompare(b.label))
 }
