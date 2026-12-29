@@ -26,6 +26,38 @@ export const POE2_MARKET_CATEGORIES = [
 ]
 
 const MARKET_CACHE_HOURS = 1
+
+// The exchange feed is a price feed, not a complete recognition catalogue.
+// Keep common PoE2 currency bases selectable even when no quote is published.
+const CURRENCY_CATALOG = [
+  'Scroll of Wisdom', 'Orb of Transmutation', 'Orb of Augmentation',
+  'Regal Orb', 'Orb of Alchemy', 'Exalted Orb', 'Chaos Orb', 'Vaal Orb',
+  'Divine Orb', 'Orb of Chance', 'Orb of Annulment', "Arcanist's Etcher",
+  "Armourer's Scrap", "Blacksmith's Whetstone", "Artificer's Orb",
+  "Gemcutter's Prism", "Glassblower's Bauble", "Lesser Jeweller's Orb",
+  "Greater Jeweller's Orb", "Perfect Jeweller's Orb",
+  'Greater Orb of Transmutation', 'Perfect Orb of Transmutation',
+  'Greater Orb of Augmentation', 'Perfect Orb of Augmentation',
+  'Greater Regal Orb', 'Perfect Regal Orb', 'Greater Exalted Orb',
+  'Perfect Exalted Orb', 'Greater Chaos Orb', 'Perfect Chaos Orb',
+  'Transmutation Shard', 'Regal Shard', 'Chance Shard', "Artificer's Shard",
+  'Exalted Shard', 'Chaos Shard', 'Mirror Shard', 'Fracturing Orb',
+  "Hinekora's Lock", 'Mirror of Kalandra'
+].map(name => ({
+  id: `catalog:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+  name, variant: '', baseType: name, detailsId: '', category: 'Currency',
+  primaryValue: null, listingCount: null, label: name, catalogOnly: true
+}))
+
+function completeMarketCatalogue(items, type) {
+  if (type !== 'Currency') return items
+  const byName = new Map(items.map(item => [item.name.toLowerCase(), item]))
+  for (const item of CURRENCY_CATALOG) {
+    if (!byName.has(item.name.toLowerCase())) byName.set(item.name.toLowerCase(), item)
+  }
+  return [...byName.values()].sort((a, b) => a.label.localeCompare(b.label))
+}
+
 const MARKET_DATA_URL = `${import.meta.env?.BASE_URL || '/'}market-data.json`
 
 export function normalizeMarketEntries(payload = {}) {
@@ -56,7 +88,7 @@ export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, forc
   if (!force) {
     try {
       const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
-      if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return cached.items
+      if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return completeMarketCatalogue(cached.items, type)
     } catch {}
   }
 
