@@ -44,7 +44,7 @@ export function detectAxisGridLines(profile,count,minPitch,maxPitch) {
   if(strength<1.12)return null
   const lines=[]
   for(let i=0;i<count;i++){
-    const expected=best.start+i*best.pitch,radius=Math.max(2,Math.floor(best.pitch*.14));let peak=expected,peakScore=-1
+    const expected=best.start+i*best.pitch,radius=Math.max(2,Math.floor(best.pitch*.06));let peak=expected,peakScore=-1
     for(let p=Math.max(2,expected-radius);p<=Math.min(length-3,expected+radius);p++)if(profile[p]>peakScore){peak=p;peakScore=profile[p]}
     if(lines.length&&peak<=lines.at(-1))return null
     lines.push(peak)
