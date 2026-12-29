@@ -61,8 +61,11 @@ export function detectStashGrid(imageData) {
   // Stash cells are square: solve both axes together at one shared pitch.
   // Independent searches can mistake repeated icon-art edges for a smaller grid.
   const maxPitch=Math.floor(Math.min((width-8)/12,(height-8)/5,260,240))
+  // A real stash grid should occupy most of the screenshot, not a small
+  // coincidental patch of repeated artwork in one corner.
+  const minPitch=Math.ceil(Math.max(width*.72/12,height*.68/5,12))
   let best=null
-  for(let pitch=12;pitch<=maxPitch;pitch++){
+  for(let pitch=minPitch;pitch<=maxPitch;pitch++){
     const x=detectAxisGridLines(xProfile,13,pitch,pitch)
     const y=detectAxisGridLines(yProfile,6,pitch,pitch)
     if(!x||!y)continue
