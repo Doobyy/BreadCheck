@@ -1,140 +1,112 @@
 let requestSequence = 0
-
-function loadImage(source) {
-  return new Promise((resolve, reject) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('The screenshot could not be decoded.'))
-    image.src = source
+function loadImage(source) { return new Promise((resolve,reject)=>{ const image=new Image(); image.onload=()=>resolve(image); image.onerror=()=>reject(new Error('The screenshot could not be decoded.')); image.src=source }) }
+export async function readScreenshotPixels(source) {
+  const image=await loadImage(source), canvas=document.createElement('canvas')
+  canvas.width=image.naturalWidth; canvas.height=image.naturalHeight
+  const context=canvas.getContext('2d',{willReadFrequently:true}); context.drawImage(image,0,0)
+  return context.getImageData(0,0,canvas.width,canvas.height)
+}
+export function buildRecognitionManifest(items,samples) {
+  const enabled=new Map(items.filter(item=>item.settings?.enabled!==false).map(item=>[item.id,item]))
+  return samples.filter(sample=>enabled.has(sample.itemId)&&(sample.recognitionImage||sample.originalImage)).map(sample=>{
+    const item=enabled.get(sample.itemId)
+    return {id:sample.id,itemId:item.id,name:item.name,dataUrl:sample.recognitionImage||sample.originalImage,sourceType:'cdn',romanNumeralGroup:item.romanNumeralGroup||null}
   })
 }
-
-export async function readScreenshotPixels(source) {
-  const image = await loadImage(source)
-  const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
-  const context = canvas.getContext('2d', { willReadFrequently: true })
-  context.drawImage(image, 0, 0)
-  return context.getImageData(0, 0, canvas.width, canvas.height)
-}
-
-export function buildRecognitionManifest(items, samples) {
-  const enabled = new Map(items.filter(item => item.settings?.enabled !== false).map(item => [item.id, item]))
-  return samples
-    .filter(sample => enabled.has(sample.itemId) && (sample.recognitionImage || sample.originalImage))
-    .map(sample => {
-      const item = enabled.get(sample.itemId)
-      return {
-        id: sample.id,
-        itemId: item.id,
-        name: item.name,
-        dataUrl: sample.recognitionImage || sample.originalImage,
-        sourceType: 'cdn',
-        romanNumeralGroup: item.romanNumeralGroup || null
-      }
-    })
-}
-
-function cellHasContent(imageData, x, y, width, height) {
-  const { data, width: imageWidth } = imageData
-  const left = Math.max(0, Math.floor(x + width * .16))
-  const top = Math.max(0, Math.floor(y + height * .10))
-  const right = Math.min(imageWidth, Math.ceil(x + width * .84))
-  const bottom = Math.min(imageData.height, Math.ceil(y + height * .90))
-  let count = 0, sum = 0, sumSq = 0, saturation = 0
-  const step = 4
-  for (let py = top; py < bottom; py += step) for (let px = left; px < right; px += step) {
-    const i = (py * imageWidth + px) * 4
-    const r = data[i], g = data[i + 1], b = data[i + 2]
-    const luma = .299 * r + .587 * g + .114 * b
-    sum += luma; sumSq += luma * luma
-    saturation += Math.max(r,g,b) - Math.min(r,g,b)
-    count++
+function axisEdgeProfile(imageData,axis,crossStart,crossEnd) {
+  const {data,width,height}=imageData, length=axis==='x'?width:height, crossLength=axis==='x'?height:width
+  const start=Math.floor(crossLength*crossStart),end=Math.floor(crossLength*crossEnd),profile=new Float32Array(length)
+  for(let p=2;p<length-2;p++){
+    let total=0,count=0
+    for(let q=start;q<end;q+=2){
+      const x1=axis==='x'?p-1:q,y1=axis==='x'?q:p-1,x2=axis==='x'?p:q,y2=axis==='x'?q:p
+      const a=(y1*width+x1)*4,b=(y2*width+x2)*4
+      const la=.299*data[a]+.587*data[a+1]+.114*data[a+2],lb=.299*data[b]+.587*data[b+1]+.114*data[b+2]
+      total+=Math.abs(la-lb);count++
+    }
+    profile[p]=total/Math.max(1,count)
   }
-  if (!count) return false
-  const mean = sum / count
-  const variance = Math.max(0, sumSq / count - mean * mean)
-  return variance > 280 || (mean > 48 && saturation / count > 20)
+  return profile
 }
-
-export function assignDetectionsToGrid(imageData, detections, grid) {
-  const { width, height } = imageData
-  const bounds = {
-    x: Math.round(width * (grid.x || 0) / 100),
-    y: Math.round(height * (grid.y || 0) / 100),
-    w: Math.round(width * (grid.w ?? 100) / 100),
-    h: Math.round(height * (grid.h ?? 100) / 100)
+export function detectAxisGridLines(profile,count,minPitch,maxPitch) {
+  const length=profile.length;let best=null
+  for(let pitch=Math.max(12,Math.floor(minPitch));pitch<=Math.min(Math.floor(maxPitch),Math.floor((length-8)/(count-1)));pitch++){
+    const last=length-4-(count-1)*pitch
+    for(let start=3;start<=last;start++){
+      let score=0
+      for(let i=0;i<count;i++)score+=profile[start+i*pitch]
+      score/=count
+      if(!best||score>best.score)best={start,pitch,score}
+    }
   }
-  const cols = Math.max(1, Number(grid.cols) || 12)
-  const rows = Math.max(1, Number(grid.rows) || 5)
-  const cellW = bounds.w / cols, cellH = bounds.h / rows
-  const matched = new Map()
-  for (const detection of detections || []) {
-    const cx = detection.x + detection.w / 2
-    const cy = detection.y + detection.h / 2
-    if (cx < bounds.x || cy < bounds.y || cx >= bounds.x + bounds.w || cy >= bounds.y + bounds.h) continue
-    const col = Math.min(cols - 1, Math.floor((cx - bounds.x) / cellW))
-    const row = Math.min(rows - 1, Math.floor((cy - bounds.y) / cellH))
-    const key = row * cols + col
-    const previous = matched.get(key)
-    if (!previous || detection.score > previous.score) matched.set(key, detection)
+  if(!best)return null
+  const sorted=[...profile].sort((a,b)=>a-b),baseline=sorted[Math.floor(length*.55)]||0,strength=best.score/Math.max(1,baseline)
+  if(strength<1.12)return null
+  const lines=[]
+  for(let i=0;i<count;i++){
+    const expected=best.start+i*best.pitch,radius=Math.max(2,Math.floor(best.pitch*.14));let peak=expected,peakScore=-1
+    for(let p=Math.max(2,expected-radius);p<=Math.min(length-3,expected+radius);p++)if(profile[p]>peakScore){peak=p;peakScore=profile[p]}
+    if(lines.length&&peak<=lines.at(-1))return null
+    lines.push(peak)
   }
-  const slots = []
-  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
-    const x = bounds.x + col * cellW, y = bounds.y + row * cellH
-    const detection = matched.get(row * cols + col)
-    if (!detection && !cellHasContent(imageData, x, y, cellW, cellH)) continue
-    slots.push({
-      id: `${row + 1}-${col + 1}`,
-      slot: `${row + 1}:${col + 1}`,
-      itemId: detection?.itemId || '',
-      qty: '',
-      identityConfidence: detection?.score || 0,
-      quantityConfidence: 0,
-      status: detection?.status || 'unknown',
-      bounds: { x, y, w: cellW, h: cellH },
-      matchName: detection?.name || ''
-    })
+  const gaps=lines.slice(1).map((line,i)=>line-lines[i]),avg=gaps.reduce((a,b)=>a+b,0)/gaps.length
+  const deviation=Math.sqrt(gaps.reduce((a,b)=>a+(b-avg)**2,0)/gaps.length)/avg
+  if(deviation>.12)return null
+  return {lines,pitch:avg,strength,confidence:Math.max(0,Math.min(1,(strength-1)/2))}
+}
+export function detectStashGrid(imageData) {
+  const {width,height}=imageData
+  const x=detectAxisGridLines(axisEdgeProfile(imageData,'x',.16,.88),13,width/52,Math.min(width/7,260))
+  const y=detectAxisGridLines(axisEdgeProfile(imageData,'y',.12,.92),6,height/55,Math.min(height/3.2,240))
+  if(!x||!y){
+    const missing=[!x&&'vertical',!y&&'horizontal'].filter(Boolean).join(' and ')
+    throw new Error(`Could not confidently locate the stash's ${missing} grid lines. Use a full, unobstructed stash screenshot with the grid visible.`)
+  }
+  const cells=[]
+  for(let row=0;row<5;row++)for(let col=0;col<12;col++)cells.push({row,col,x:x.lines[col],y:y.lines[row],w:x.lines[col+1]-x.lines[col],h:y.lines[row+1]-y.lines[row]})
+  return {cols:12,rows:5,xLines:x.lines,yLines:y.lines,confidenceX:x.confidence,confidenceY:y.confidence,cells}
+}
+function cellHasContent(imageData,cell) {
+  const {data,width}=imageData,left=Math.max(0,Math.floor(cell.x+cell.w*.18)),top=Math.max(0,Math.floor(cell.y+cell.h*.18))
+  const right=Math.min(width,Math.ceil(cell.x+cell.w*.82)),bottom=Math.min(imageData.height,Math.ceil(cell.y+cell.h*.82))
+  let count=0,sum=0,sumSq=0,saturation=0
+  for(let py=top;py<bottom;py+=3)for(let px=left;px<right;px+=3){
+    const i=(py*width+px)*4,r=data[i],g=data[i+1],b=data[i+2],l=.299*r+.587*g+.114*b
+    sum+=l;sumSq+=l*l;saturation+=Math.max(r,g,b)-Math.min(r,g,b);count++
+  }
+  if(!count)return false
+  const mean=sum/count,variance=Math.max(0,sumSq/count-mean*mean)
+  return variance>190||(mean>42&&saturation/count>16)
+}
+export function assignDetectionsToGrid(imageData,detections,grid) {
+  const matched=new Map()
+  for(const detection of detections||[]){
+    const index=Number.isInteger(detection.cellIndex)?detection.cellIndex:-1
+    if(index<0||index>=grid.cells.length)continue
+    const previous=matched.get(index);if(!previous||detection.score>previous.score)matched.set(index,detection)
+  }
+  const slots=[]
+  for(let index=0;index<grid.cells.length;index++){
+    const cell=grid.cells[index],detection=matched.get(index)
+    if(!detection&&!cellHasContent(imageData,cell))continue
+    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,status:detection?.status||'unknown',bounds:cell,matchName:detection?.name||''})
   }
   return slots
 }
-
-export async function recognizeStash({ image, items, samples, grid, onProgress } = {}) {
-  if (!image) throw new Error('Load a stash screenshot first.')
-  const manifest = buildRecognitionManifest(items || [], samples || [])
-  if (!manifest.length) throw new Error('No saved recognition samples found. Add and save an image crop to a Library item first.')
-  onProgress?.('Preparing screenshot and saved library samples…')
-  const imageData = await readScreenshotPixels(image)
-  const worker = new Worker(new URL('../workers/matcher.worker.js', import.meta.url), { type: 'module' })
-  const requestId = ++requestSequence
-  const result = await new Promise((resolve, reject) => {
-    const cleanup = () => { worker.terminate() }
-    worker.onmessage = event => {
-      if (event.data.requestId !== requestId) return
-      cleanup()
-      if (event.data.type === 'error') reject(new Error(event.data.error || 'Recognition worker failed.'))
-      else resolve(event.data.result)
-    }
-    worker.onerror = event => { cleanup(); reject(new Error(event.message || 'Recognition worker could not start.')) }
-    worker.postMessage({
-      type: 'detect',
-      requestId,
-      imageData,
-      manifest,
-      settings: {
-        cdnThreshold: .76,
-        ingameThreshold: .86,
-        minMargin: .035,
-        region: {
-          x: Math.round(imageData.width * (grid.x || 0) / 100),
-          y: Math.round(imageData.height * (grid.y || 0) / 100),
-          w: Math.round(imageData.width * (grid.w ?? 100) / 100),
-          h: Math.round(imageData.height * (grid.h ?? 100) / 100)
-        }
-      }
-    })
+export async function recognizeStash({image,items,samples,onProgress}={}) {
+  if(!image)throw new Error('Load a stash screenshot first.')
+  const manifest=buildRecognitionManifest(items||[],samples||[])
+  if(!manifest.length)throw new Error('No saved recognition samples found. Add and save an image crop to a Library item first.')
+  onProgress?.('Finding stash grid lines…')
+  const imageData=await readScreenshotPixels(image),grid=detectStashGrid(imageData)
+  onProgress?.('Matching icons inside detected stash cells…')
+  const worker=new Worker(new URL('../workers/matcher.worker.js',import.meta.url),{type:'module'}),requestId=++requestSequence
+  const result=await new Promise((resolve,reject)=>{
+    const cleanup=()=>worker.terminate()
+    worker.onmessage=event=>{if(event.data.requestId!==requestId)return;cleanup();if(event.data.type==='error')reject(new Error(event.data.error||'Recognition worker failed.'));else resolve(event.data.result)}
+    worker.onerror=event=>{cleanup();reject(new Error(event.message||'Recognition worker could not start.'))}
+    worker.postMessage({type:'detect',requestId,imageData,manifest,cells:grid.cells,settings:{cdnThreshold:.74,minMargin:.025}})
   })
-  const slots = assignDetectionsToGrid(imageData, result.detections || [], grid)
-  return { slots, matchCount: slots.filter(slot => slot.itemId).length, warning: result.warning, imageWidth: imageData.width, imageHeight: imageData.height }
+  const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
+  return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
 }
