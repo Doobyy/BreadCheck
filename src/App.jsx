@@ -19,13 +19,13 @@ export default function App() {
 
 function Scanner({ items, samples = [], prices, onSaved }) {
   const input = useRef(), [image, setImage] = useState(null)
-  const [grid, setGrid] = useState({ cols: 12, rows: 5, x: 0, y: 0, w: 100, h: 100 })
-  const [slots, setSlots] = useState([]), [notice, setNotice] = useState('Paste, drop, or upload a full stash screenshot. Set the grid overlay to the stash area before scanning.')
+  const [grid, setGrid] = useState(null), [slots, setSlots] = useState([])
+  const [notice, setNotice] = useState('Paste or upload a stash screenshot. BreadCheck will locate the stash grid automatically.')
   const [scanning, setScanning] = useState(false)
   async function ingest(file) {
     if (!file?.type.startsWith('image/')) return
-    setImage(await readFile(file)); setSlots([])
-    setNotice('Screenshot loaded. Set the stash grid bounds, then detect.')
+    setImage(await readFile(file)); setSlots([]); setGrid(null)
+    setNotice('Screenshot loaded. Detect the stash grid and match its occupied cells.')
   }
   useEffect(() => {
     const onPaste = e => {
@@ -37,20 +37,18 @@ function Scanner({ items, samples = [], prices, onSaved }) {
   }, [])
   async function detect() {
     if (!image || scanning) return
-    setScanning(true); setSlots([])
-    setNotice('Comparing screenshot against saved Library samples…')
+    setScanning(true); setSlots([]); setGrid(null)
+    setNotice('Detecting stash grid lines and comparing cell icons with the Library…')
     try {
-      const result = await recognizeStash({ image, items, samples, grid })
+      const result = await recognizeStash({ image, items, samples })
+      setGrid({ ...result.grid, imageWidth: result.imageWidth, imageHeight: result.imageHeight })
       setSlots(result.slots)
       const identified = result.slots.filter(slot => slot.itemId).length
-      setNotice(`${result.slots.length} occupied slots · ${identified} matched to Library · ${result.slots.length - identified} need review.${result.warning ? ` ${result.warning}` : ''}`)
-      if (!result.slots.length) setNotice('No occupied slots found. Check the grid bounds (X/Y/width/height) and try again.')
+      setNotice(`Auto-grid found (${Math.round(result.grid.confidenceX * 100)}% vertical / ${Math.round(result.grid.confidenceY * 100)}% horizontal line confidence). ${result.slots.length} occupied cells · ${identified} matched · ${result.slots.length - identified} need review.${result.warning ? ` ${result.warning}` : ''}`)
+      if (!result.slots.length) setNotice('Grid found, but no occupied cells were detected.')
     } catch (error) {
-      setNotice(error.message || 'Recognition failed. Check the screenshot and saved Library samples.')
+      setNotice(error.message || 'Grid detection or recognition failed.')
     } finally { setScanning(false) }
-  }
-  function updateGrid(key, value) {
-    setGrid(current => ({ ...current, [key]: Math.max(0, Math.min(key === 'cols' ? 30 : key === 'rows' ? 20 : 100, Number(value) || 0)) }))
   }
   function save() {
     const detections = slots.map(s => ({ ...s, item: items.find(i => i.id === s.itemId)?.name || 'Unknown item' }))
@@ -64,10 +62,15 @@ function Scanner({ items, samples = [], prices, onSaved }) {
     })
     onSaved({ id: uid(), createdAt: Date.now(), screenshot: image, grid, detections, aggregates: Object.values(grouped), priceSnapshot: prices })
   }
-  const gridStyle = { left: `${grid.x}%`, top: `${grid.y}%`, width: `${grid.w}%`, height: `${grid.h}%`, gridTemplateColumns: `repeat(${grid.cols}, 1fr)`, gridTemplateRows: `repeat(${grid.rows}, 1fr)` }
-  return <section><div className="eyebrow">/ SCANNER</div><div className="panel"><div className="panel-head"><div><small>PASS 1 · GRID AND IDENTITY</small><h2>Scan a stash screenshot</h2></div><span className="muted">Identity matching uses saved Library crops</span></div><div className="dropzone" onClick={() => input.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); ingest(e.dataTransfer.files[0]) }}><input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => ingest(e.target.files[0])} />{image ? <div className="scan-preview"><img src={image} alt="stash screenshot" /><div className="scan-grid-overlay" style={gridStyle}>{Array.from({length:grid.cols * grid.rows},(_,i)=><span key={i}/>)}</div></div> : <><strong>Drop or click to upload a stash screenshot</strong><span>PNG, JPG, JPEG, WebP · clipboard paste is supported</span></>}</div><div className="toolbar scan-toolbar"><label>Columns <input type="number" min="1" max="30" value={grid.cols} onChange={e => updateGrid('cols',e.target.value)} /></label><label>Rows <input type="number" min="1" max="20" value={grid.rows} onChange={e => updateGrid('rows',e.target.value)} /></label><label>Grid X % <input type="number" min="0" max="100" value={grid.x} onChange={e => updateGrid('x',e.target.value)} /></label><label>Grid Y % <input type="number" min="0" max="100" value={grid.y} onChange={e => updateGrid('y',e.target.value)} /></label><label>Width % <input type="number" min="1" max="100" value={grid.w} onChange={e => updateGrid('w',e.target.value)} /></label><label>Height % <input type="number" min="1" max="100" value={grid.h} onChange={e => updateGrid('h',e.target.value)} /></label><button className="primary" onClick={detect} disabled={!image || scanning}>{scanning ? 'SCANNING…' : 'DETECT SLOTS'}</button><span className="notice-inline">{notice}</span></div>{slots.length > 0 && <div className="review"><div className="review-head">{slots.length} SLOTS · {slots.filter(s => s.itemId).length} IDENTIFIED · {slots.filter(s => !s.itemId).length} NEED REVIEW · QUANTITY OCR NOT YET RUN</div><table><thead><tr><th>SLOT</th><th>CANONICAL ITEM</th><th>QTY</th><th>IDENTITY</th></tr></thead><tbody>{slots.map(s => <tr key={s.id}><td>{s.slot}</td><td><select value={s.itemId} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, itemId: e.target.value } : x))}><option value="">Unknown / select…</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ` · ${i.variant}` : ''}</option>)}</select>{s.matchName && <small className="match-detail">MATCH: {s.matchName} · {(s.identityConfidence * 100).toFixed(0)}%</small>}</td><td><input className="cell-input" inputMode="numeric" value={s.qty} placeholder="unreadable" onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, qty: e.target.value.replace(/[^0-9]/g, '') } : x))} /></td><td>{s.itemId ? <span className="review-badge">{s.status === 'accepted' ? 'MATCHED' : 'REVIEW'}</span> : <span className="unknown">UNKNOWN</span>}</td></tr>)}</tbody></table><button className="primary" onClick={save}>SAVE SCAN</button></div>}</div></section>
+  const gridStyle = grid ? {
+    left: `${grid.xLines[0] / grid.imageWidth * 100}%`,
+    top: `${grid.yLines[0] / grid.imageHeight * 100}%`,
+    width: `${(grid.xLines.at(-1) - grid.xLines[0]) / grid.imageWidth * 100}%`,
+    height: `${(grid.yLines.at(-1) - grid.yLines[0]) / grid.imageHeight * 100}%`,
+    gridTemplateColumns: 'repeat(12, 1fr)', gridTemplateRows: 'repeat(5, 1fr)'
+  } : null
+  return <section><div className="eyebrow">/ SCANNER</div><div className="panel"><div className="panel-head"><div><small>PASS 1 · AUTO GRID + ITEM IDENTITY</small><h2>Scan a stash screenshot</h2></div><span className="muted">Grid lines and cell positions are detected from each screenshot</span></div><div className="dropzone" onClick={() => !image && input.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); ingest(e.dataTransfer.files[0]) }}><input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => ingest(e.target.files[0])} />{image ? <div className="scan-preview"><img src={image} alt="stash screenshot" /><div className="scan-grid-overlay" style={gridStyle}>{grid && Array.from({length:60},(_,i)=><span key={i}/>)}</div></div> : <><strong>Drop or click to upload a stash screenshot</strong><span>PNG, JPG, JPEG, WebP · clipboard paste is supported</span></>}</div><div className="toolbar scan-toolbar"><button className="primary" onClick={detect} disabled={!image || scanning}>{scanning ? 'ANALYSING…' : 'DETECT GRID + ITEMS'}</button><span className="notice-inline">{notice}</span></div>{slots.length > 0 && <div className="review"><div className="review-head">{slots.length} OCCUPIED CELLS · {slots.filter(s => s.itemId).length} IDENTIFIED · QUANTITY OCR NOT YET RUN</div><table><thead><tr><th>SLOT</th><th>CANONICAL ITEM</th><th>QTY</th><th>IDENTITY</th></tr></thead><tbody>{slots.map(s => <tr key={s.id}><td>{s.slot}</td><td><select value={s.itemId} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, itemId: e.target.value } : x))}><option value="">Unknown / select…</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ` · ${i.variant}` : ''}</option>)}</select>{s.matchName && <small className="match-detail">MATCH: {s.matchName} · {(s.identityConfidence * 100).toFixed(0)}%</small>}</td><td><input className="cell-input" inputMode="numeric" value={s.qty} placeholder="OCR pending" onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, qty: e.target.value.replace(/[^0-9]/g, '') } : x))} /></td><td>{s.itemId ? <span className="review-badge">{s.status === 'accepted' ? 'MATCHED' : 'REVIEW'}</span> : <span className="unknown">UNKNOWN</span>}</td></tr>)}</tbody></table><button className="primary" onClick={save}>SAVE SCAN</button></div>}</div></section>
 }
-
 function Library({ items, samples, prices, setItems, setSamples, flash }) {
   const [editing, setEditing] = useState(null), [query, setQuery] = useState(''), [category, setCategory] = useState('All'), [cropSource, setCropSource] = useState(null), [marketOptions, setMarketOptions] = useState([]), [marketLoading, setMarketLoading] = useState(false), [marketError, setMarketError] = useState(''), cropFile = useRef(), visible = items.filter(i => (!query || i.name.toLowerCase().includes(query.toLowerCase())) && (category === 'All' || i.category === category))
   async function save() { const next = { ...editing, name: editing.name.trim(), updatedAt: Date.now() }; if (!next.name) return flash('Item name is required.'); await saveItem(next); setItems(x => [...x.filter(i => i.id !== next.id), next]); setEditing(null); setCropSource(null); flash('Canonical item saved.') }
