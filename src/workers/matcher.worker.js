@@ -167,7 +167,7 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
   }
   const ranked=[...bestByItem.values()].sort((a,b)=>b.score-a.score)
   const best=ranked[0]
-  if(!best||best.score<settingsCandidateFloor)return null
+  if(!best)return null
   const family=best.item.romanNumeralGroup
   const siblings=family?ranked.filter(candidate=>candidate.item.romanNumeralGroup===family):[best]
   // Tier siblings share artwork, so they must not compete against one another
@@ -181,7 +181,7 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
   const requiresReview=Boolean(ambiguousTier||best.item.requiresVariantReview)
   // Never publish an unverified candidate as an identified stash item.
   // A rejected guess is more harmful than an unrecognized cell in a valuation tool.
-  if(!gate.accepted||requiresReview)return {cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,candidateName:selected.item.name||selected.item.id,candidateItemId:selected.item.itemId||selected.item.id,score:best.score,margin:gate.margin,status:'review',tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0,romanNumeralGroup:family||null}
+  if(!gate.accepted||requiresReview||best.score<settingsCandidateFloor)return {cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,candidateName:selected.item.name||selected.item.id,candidateItemId:selected.item.itemId||selected.item.id,score:best.score,secondScore:second,margin:gate.margin,status:'review',tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0,romanNumeralGroup:family||null}
   return {itemId:selected.item.itemId||selected.item.id,name:selected.item.name||selected.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:'accepted',sourceType:selected.item.sourceType||'library-native-scale',romanNumeralGroup:family||null,tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0}
 }
 async function detect(imageData,manifest=[],cells=[],settings={}){
