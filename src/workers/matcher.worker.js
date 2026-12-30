@@ -50,11 +50,16 @@ async function templatePixels(template){
     return pixels
   }catch{pixelCache.delete(key);return null}
 }
-function resizePixels(pixels,width,height){
+function fitPixels(pixels,width,height){
+  // Fit artwork inside one fixed-size target, preserving aspect ratio.
+  // A fixed output size keeps the entire Ninja catalogue in one matcher group.
   const source=new OffscreenCanvas(pixels.width,pixels.height),sourceCtx=source.getContext('2d')
   sourceCtx.putImageData(pixels,0,0)
   const target=new OffscreenCanvas(width,height),ctx=target.getContext('2d',{willReadFrequently:true})
-  ctx.drawImage(source,0,0,width,height)
+  ctx.clearRect(0,0,width,height)
+  const scale=Math.min(width/pixels.width,height/pixels.height)
+  const drawWidth=Math.max(1,Math.round(pixels.width*scale)),drawHeight=Math.max(1,Math.round(pixels.height*scale))
+  ctx.drawImage(source,(width-drawWidth)/2,(height-drawHeight)/2,drawWidth,drawHeight)
   return ctx.getImageData(0,0,width,height)
 }
 function getCacheKey(manifest,cells){
@@ -74,9 +79,7 @@ async function prepareTemplates(manifest,cells=[]){
     // Only Ninja CDN artwork is resized. User-created crops remain at their
     // exact captured pixel dimensions and are compared at native 1:1 scale.
     if(item.sourceType==='poe.ninja-cdn'){
-      const scale=Math.min(targetWidth/pixels.width,targetHeight/pixels.height)
-      const width=Math.max(6,Math.round(pixels.width*scale)),height=Math.max(6,Math.round(pixels.height*scale))
-      if(width!==pixels.width||height!==pixels.height)pixels=resizePixels(pixels,width,height)
+      pixels=fitPixels(pixels,targetWidth,targetHeight)
     }
     return {item,width:pixels.width,height:pixels.height,vector:descriptor(pixels)}
   })
@@ -110,11 +113,11 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin){
   }
   ranked.sort((a,b)=>b.score-a.score)
   const best=ranked[0],second=ranked[1]?.score||0
-  if(!best||best.score<threshold*.82)return null
+  if(!best||best.score<.80)return null
   const gate=gateCandidate(best.score,second,margin,threshold)
   const sameVariantGroup=ranked.some((candidate,i)=>i>0&&best.item.romanNumeralGroup&&candidate.item.romanNumeralGroup===best.item.romanNumeralGroup)
   const requiresReview=Boolean(best.item.requiresVariantReview||sameVariantGroup)
-  return {itemId:best.item.itemId||best.item.id,name:best.item.name||best.item.id,cellIndex:index,score:best.score,margin:gate.margin,status:gate.accepted&&!requiresReview?'accepted':'review',sourceType:best.item.sourceType||'library-native-scale',romanNumeralGroup:best.item.romanNumeralGroup||null,requiresVariantReview:requiresReview}
+  return {itemId:best.item.itemId||best.item.id,name:best.item.name||best.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:gate.accepted&&!requiresReview?'accepted':'review',sourceType:best.item.sourceType||'library-native-scale',romanNumeralGroup:best.item.romanNumeralGroup||null,requiresVariantReview:requiresReview}
 }
 async function detect(imageData,manifest=[],cells=[],settings={}){
   const {width,height,data}=imageData
