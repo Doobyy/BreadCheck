@@ -85,22 +85,28 @@ async function prepareTemplates(manifest,cells=[]){
   preparedCache=usable
   return usable
 }
-function scoreAt(data,width,height,x,y,template){
-  const tw=template.width,th=template.height
-  if(x<0||y<0||x+tw>width||y+th>height)return -1
-  const patch={data,width,height}
-  return correlation(template.vector,descriptor(patch,x,y,tw,th))
-}
-function matchCell(data,width,height,cell,index,templates,threshold,margin){
+function matchCell(data,width,height,cell,index,groups,threshold,margin){
   const ranked=[]
   const maxDx=Math.max(1,Math.round(cell.w*.055)),maxDy=Math.max(1,Math.round(cell.h*.055))
   const offsets=[[0,0],[-maxDx,0],[maxDx,0],[0,-maxDy],[0,maxDy]]
-  for(const template of templates){
-    if(template.width>cell.w||template.height>cell.h)continue
-    const centerX=Math.round(cell.x+(cell.w-template.width)/2),centerY=Math.round(cell.y+(cell.h-template.height)/2)
-    let score=-1
-    for(const [dx,dy] of offsets){const candidate=scoreAt(data,width,height,centerX+dx,centerY+dy,template);if(candidate>score)score=candidate}
-    if(score>=0)ranked.push({item:template.item,score})
+  const patch={data,width,height}
+  for(const group of groups){
+    const {tw,th,templates}=group
+    if(tw>cell.w||th>cell.h)continue
+    const centerX=Math.round(cell.x+(cell.w-tw)/2),centerY=Math.round(cell.y+(cell.h-th)/2)
+    // Compute each screenshot patch descriptor once per image size, then
+    // reuse it for every catalogue entry with those dimensions.
+    const patches=[]
+    for(const [dx,dy] of offsets){
+      const x=centerX+dx,y=centerY+dy
+      if(x>=0&&y>=0&&x+tw<=width&&y+th<=height)patches.push(descriptor(patch,x,y,tw,th))
+    }
+    if(!patches.length)continue
+    for(const template of templates){
+      let score=-1
+      for(const vector of patches){const candidate=correlation(template.vector,vector);if(candidate>score)score=candidate}
+      ranked.push({item:template.item,score})
+    }
   }
   ranked.sort((a,b)=>b.score-a.score)
   const best=ranked[0],second=ranked[1]?.score||0
@@ -115,9 +121,16 @@ async function detect(imageData,manifest=[],cells=[],settings={}){
   if(!width||!height||!data)return {detections:[]}
   const templates=await prepareTemplates(manifest,cells)
   if(!templates.length)return {detections:[],warning:'No usable Library images could be decoded.'}
+  const grouped=new Map()
+  for(const template of templates){
+    const key=template.width+'x'+template.height
+    if(!grouped.has(key))grouped.set(key,{tw:template.width,th:template.height,templates:[]})
+    grouped.get(key).templates.push(template)
+  }
+  const groups=[...grouped.values()]
   const detections=[]
   for(let index=0;index<cells.length;index++){
-    const match=matchCell(data,width,height,cells[index],index,templates,settings.cdnThreshold??.76,settings.minMargin??DEFAULT_MARGIN)
+    const match=matchCell(data,width,height,cells[index],index,groups,settings.cdnThreshold??.76,settings.minMargin??DEFAULT_MARGIN)
     if(match)detections.push(match)
   }
   return {detections}
