@@ -48,7 +48,7 @@ export function buildRecognitionManifest(items,samples) {
     icon: `${import.meta.env?.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'}/api/image?url=${encodeURIComponent(item.ninjaIcon)}`,
     sourceType: 'poe.ninja-cdn',
     variant: item.variant || '',
-    requiresVariantReview: Boolean(item.variant),
+    tier: item.recognitionTier || (item.variant ? (/perfect|\\biii\\b|tier\\s*3/i.test(item.variant)?3:/greater|\\bii\\b|tier\\s*2/i.test(item.variant)?2:null) : 1),
     romanNumeralGroup: item.romanNumeralGroup || (item.variant ? `${item.marketLink?.type || item.category}:${item.baseType || item.name}` : null)
   })))
 }
@@ -142,7 +142,7 @@ export function assignDetectionsToGrid(imageData,detections,grid) {
   for(let index=0;index<grid.cells.length;index++){
     const cell=grid.cells[index],detection=matched.get(index)
     if(!detection&&!cellHasContent(imageData,cell))continue
-    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,status:detection?.status||'unknown',bounds:cell,matchName:detection?.name||''})
+    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,status:detection?.status||'unknown',bounds:cell,matchName:detection?.name||'',candidateName:detection?.candidateName||'',tier:detection?.tier||'',tierConfidence:detection?.tierConfidence||0,diagnosticScore:detection?.score||0})
   }
   return slots
 }
