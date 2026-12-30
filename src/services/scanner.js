@@ -152,8 +152,11 @@ export async function recognizeStash({image,items,samples,onProgress}={}) {
   if(!manifest.length)throw new Error('No saved recognition samples found. Add and save an image crop to a Library item first.')
   onProgress?.('Finding stash grid lines…')
   const imageData=await readScreenshotPixels(image),grid=detectStashGrid(imageData)
-  onProgress?.('Matching icons inside detected stash cells…')
-  const result=await runMatcher({type:'detect',imageData,manifest,cells:grid.cells,settings:{cdnThreshold:.72,minMargin:.08}})
+  // Only send occupied cells to the matcher. Previously all 60 grid cells
+  // were compared against the entire library, including empty slots.
+  const occupiedCells=grid.cells.flatMap((cell,cellIndex)=>cellHasContent(imageData,cell)?[{...cell,cellIndex}]:[])
+  onProgress?.(`Matching ${occupiedCells.length} occupied cells against the Library…`)
+  const result=await runMatcher({type:'detect',imageData,manifest,cells:occupiedCells,settings:{cdnThreshold:.90,minMargin:.12,minCandidateScore:.80}})
   const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
   return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
 }
