@@ -80,6 +80,7 @@ function Library({ items, samples, prices, setItems, setSamples, flash }) {
       const next = [...items]
       let added = 0, enriched = 0
       for (const [type, categoryData] of Object.entries(prices.categories)) {
+        if (type === 'Runes') continue // Runes are intentionally excluded from the initial scanner catalogue.
         const categoryLabel = POE2_MARKET_CATEGORIES.find(x => x.type === type)?.label || type
         for (const market of categoryData.items || []) {
           if (!market.id || !market.name || !market.icon) continue
