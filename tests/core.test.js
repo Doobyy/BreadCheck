@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines } from '../src/services/scanner.js'
-import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, normalizeMarketEntries, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
+import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
 assert.equal(gateCandidate(.96,.94,.05,.82).accepted,false)
@@ -37,27 +37,18 @@ assert.equal(manual.manualOverride,true)
 assert.equal(quoteItem(manual,'x').divineValue,2)
 
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'Currency' && x.kind === 'exchange'), true)
-assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'UniqueWeapons' && x.kind === 'stash'), true)
-const parsedMarketEntries = normalizeMarketEntries({
-  core: { items: [
-    { id: 'greater-exalted-orb', name: 'Greater Exalted Orb', icon: 'greater.png' },
-    { id: 'orb-of-augmentation', name: 'Orb of Augmentation', icon: 'augmentation.png' }
-  ] },
-  lines: [{ id: 'greater-exalted-orb', primaryValue: 0.1 }]
-})
-assert.equal(parsedMarketEntries.find(item => item.name === 'Greater Exalted Orb').label, 'Greater Exalted Orb')
-assert.equal(parsedMarketEntries.find(item => item.name === 'Orb of Augmentation').priced, false)
-assert.equal(parsedMarketEntries.find(item => item.name === 'Orb of Augmentation').icon, 'augmentation.png')
+assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'UniqueWeapons'), false)
+const parsedMarketEntries = [
+  { id: 'greater-exalted-orb', name: 'Greater Exalted Orb', baseType: 'Exalted Orb', primaryValue: 0.1, priced: true },
+  { id: 'orb-of-augmentation', name: 'Orb of Augmentation', baseType: 'Orb of Augmentation', primaryValue: null, priced: false }
+]
 
 const marketEntries = await loadPoeNinjaCategory({
   league: 'Test League',
   type: 'Currency',
   fetcher: async url => {
-    assert.match(url, /market-data\.json/)
-    return { ok: true, json: async () => ({
-      generatedAt: new Date().toISOString(),
-      leagues: { 'Test League': { Currency: parsedMarketEntries } }
-    }) }
+    assert.match(url, /\/api\/market\?league=Test%20League&type=Currency$/)
+    return { ok: true, json: async () => ({ ok: true, items: parsedMarketEntries }) }
   }
 })
 assert.equal(marketEntries[0].name, 'Greater Exalted Orb')
