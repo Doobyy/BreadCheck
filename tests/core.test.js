@@ -77,6 +77,20 @@ const iconData = (w,h,mutate=false) => {
   }
   return {width:w,height:h,data}
 }
+const colourPattern = (swap=false) => {
+  const width=64,height=64,data=new Uint8ClampedArray(width*height*4)
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const value=40+Math.round(170*((x*3+y*5)%64)/63),i=(y*width+x)*4
+    data[i]=swap?value*.45:value
+    data[i+1]=value
+    data[i+2]=swap?value:value*.45
+    data[i+3]=255
+  }
+  return {width,height,data}
+}
+const colourA=describeIcon(colourPattern(false)),colourB=describeIcon(colourPattern(true))
+const colourSimilarity=colourA.reduce((sum,value,index)=>sum+value*colourB[index],0)
+assert.ok(colourSimilarity<.99, 'the hybrid descriptor should retain useful colour differences')
 const cleanDescriptor=describeIcon(iconData(64,64))
 const overlayDescriptor=describeIcon(iconData(64,64,true))
 const descriptorSimilarity=cleanDescriptor.reduce((sum,value,index)=>sum+value*overlayDescriptor[index],0)
