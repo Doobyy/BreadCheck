@@ -49,8 +49,11 @@ test("supports metadata-only payloads without dropping entries", () => {
   assert.equal(result.items[0].priced, false);
 });
 
-test("normalizes league list and preserves IDs", () => {
-  const leagues = normalizeLeagues([{ id: "Conquerors of Wraeclast", name: "Conquerors of Wraeclast" }, { id: "Standard" }]);
+test("normalizes league list, preserves IDs, and respects explicit current flag", () => {
+  const leagues = normalizeLeagues([
+    { id: "Conquerors of Wraeclast", name: "Conquerors of Wraeclast", current: true },
+    { id: "Standard", name: "Standard", current: false }
+  ]);
   assert.equal(leagues[0].id, "Conquerors of Wraeclast");
   assert.equal(leagues[0].current, true);
   assert.equal(leagues[1].current, false);
