@@ -22,7 +22,32 @@ async function mapLimit(items,limit,fn){
   await Promise.all(workers);return results
 }
 function normalizeVector(values){let mean=0;for(let i=0;i<values.length;i++)mean+=values[i];mean/=values.length;const out=new Float32Array(values.length);let norm=0;for(let i=0;i<values.length;i++){out[i]=values[i]-mean;norm+=out[i]*out[i]}const scale=Math.sqrt(norm)||1;for(let i=0;i<out.length;i++)out[i]/=scale;return out}
-function descriptor(imageData,x=0,y=0,width=imageData.width,height=imageData.height){const {data}=imageData,side=DESCRIPTOR_SIDE,values=new Float32Array(side*side*3);let p=0;for(let gy=0;gy<side;gy++)for(let gx=0;gx<side;gx++){const sx=Math.min(imageData.width-1,Math.max(0,Math.floor(x+(gx+.5)*width/side))),sy=Math.min(imageData.height-1,Math.max(0,Math.floor(y+(gy+.5)*height/side))),i=(sy*imageData.width+sx)*4;values[p++]=data[i]/255;values[p++]=data[i+1]/255;values[p++]=data[i+2]/255}return normalizeVector(values)}
+function sampleLuma(imageData,u,v){
+  const x=Math.min(imageData.width-1,Math.max(0,Math.round(u*(imageData.width-1)))),y=Math.min(imageData.height-1,Math.max(0,Math.round(v*(imageData.height-1)))),i=(y*imageData.width+x)*4,d=imageData.data
+  return (.299*d[i]+.587*d[i+1]+.114*d[i+2])/255
+}
+function normalizeFeature(values){let mean=0;for(const value of values)mean+=value;mean/=Math.max(1,values.length);const centered=values.map(value=>value-mean),norm=Math.sqrt(centered.reduce((sum,value)=>sum+value*value,0))||1;return centered.map(value=>value/norm)}
+// Mask the stash stack-count (top-left) and tier numeral (bottom-right),
+// as well as the outer halo/border. Compare normalized luminance and edge
+// strength rather than raw RGB so Ninja artwork survives UI/background changes.
+export function describeIcon(imageData){
+  const side=16,points=[]
+  for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+    const u=.06+.88*(x+.5)/side,v=.06+.88*(y+.5)/side
+    if((u<.30&&v<.30)||(u>.70&&v>.70))continue
+    points.push({u,v})
+  }
+  const gray=points.map(({u,v})=>sampleLuma(imageData,u,v))
+  const edges=points.map(({u,v})=>{
+    const dx=sampleLuma(imageData,Math.min(.99,u+.025),v)-sampleLuma(imageData,Math.max(.01,u-.025),v)
+    const dy=sampleLuma(imageData,u,Math.min(.99,v+.025))-sampleLuma(imageData,u,Math.max(.01,v-.025))
+    return Math.hypot(dx,dy)
+  })
+  const a=normalizeFeature(gray),b=normalizeFeature(edges),out=new Float32Array(a.length+b.length)
+  for(let i=0;i<a.length;i++){out[i]=a[i]*Math.sqrt(.42);out[i+a.length]=b[i]*Math.sqrt(.58)}
+  return out
+}
+function descriptor(imageData){return describeIcon(imageData)}
 function correlation(a,b){let score=0;for(let i=0;i<a.length;i++)score+=a[i]*b[i];return score}
 export function rankTemplateCandidates(templates,vector){const byItem=new Map();for(const template of templates){const itemId=template.item.itemId||template.item.id;if(!itemId)continue;const score=correlation(vector,template.vector),previous=byItem.get(itemId);if(!previous||score>previous.score)byItem.set(itemId,{item:template.item,score})}return [...byItem.values()].sort((a,b)=>b.score-a.score)}
 async function templatePixels(template){
@@ -88,7 +113,7 @@ async function prepareTemplates(manifest,cells=[]){
   preparedCache=usable
   return usable
 }
-function matchCell(data,width,height,cell,index,groups,threshold,margin){
+function matchCell(data,width,height,cell,index,groups,threshold,margin,settingsCandidateFloor=.42){
   const ranked=[]
   const maxDx=Math.max(1,Math.round(cell.w*.055)),maxDy=Math.max(1,Math.round(cell.h*.055))
   const offsets=[[0,0],[-maxDx,0],[maxDx,0],[0,-maxDy],[0,maxDy]]
@@ -113,7 +138,7 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin){
   }
   ranked.sort((a,b)=>b.score-a.score)
   const best=ranked[0],second=ranked[1]?.score||0
-  if(!best||best.score<.80)return null
+  if(!best||best.score<settingsCandidateFloor)return null
   const gate=gateCandidate(best.score,second,margin,threshold)
   const sameVariantGroup=ranked.some((candidate,i)=>i>0&&best.item.romanNumeralGroup&&candidate.item.romanNumeralGroup===best.item.romanNumeralGroup)
   const requiresReview=Boolean(best.item.requiresVariantReview||sameVariantGroup)
@@ -133,7 +158,7 @@ async function detect(imageData,manifest=[],cells=[],settings={}){
   const groups=[...grouped.values()]
   const detections=[]
   for(let index=0;index<cells.length;index++){
-    const match=matchCell(data,width,height,cells[index],index,groups,settings.cdnThreshold??.76,settings.minMargin??DEFAULT_MARGIN)
+    const match=matchCell(data,width,height,cells[index],index,groups,settings.cdnThreshold??.68,settings.minMargin??.08,settings.minCandidateScore??.42)
     if(match)detections.push(match)
   }
   return {detections}
