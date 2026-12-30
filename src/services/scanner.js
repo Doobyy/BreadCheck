@@ -10,8 +10,17 @@ export function buildRecognitionManifest(items,samples) {
   const enabled=new Map(items.filter(item=>item.settings?.enabled!==false).map(item=>[item.id,item]))
   return samples.filter(sample=>enabled.has(sample.itemId)&&(sample.recognitionImage||sample.originalImage)).map(sample=>{
     const item=enabled.get(sample.itemId)
-    return {id:sample.id,itemId:item.id,name:item.name,dataUrl:sample.recognitionImage||sample.originalImage,sourceType:'cdn',romanNumeralGroup:item.romanNumeralGroup||null}
-  })
+    return {id:sample.id,itemId:item.id,name:item.name,dataUrl:sample.recognitionImage||sample.originalImage,sourceType:'user-sample',variant:item.variant||'',romanNumeralGroup:item.romanNumeralGroup||null}
+  }).concat(items.filter(item => item.settings?.enabled !== false && item.ninjaIcon).map(item => ({
+    id: `ninja:${item.id}`,
+    itemId: item.id,
+    name: item.name,
+    icon: item.ninjaIcon,
+    sourceType: 'poe.ninja-cdn',
+    variant: item.variant || '',
+    requiresVariantReview: Boolean(item.variant),
+    romanNumeralGroup: item.romanNumeralGroup || (item.variant ? `${item.marketLink?.type || item.category}:${item.baseType || item.name}` : null)
+  })))
 }
 function axisEdgeProfile(imageData,axis,crossStart,crossEnd) {
   const {data,width,height}=imageData, length=axis==='x'?width:height, crossLength=axis==='x'?height:width
