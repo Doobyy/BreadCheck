@@ -1,4 +1,34 @@
 let requestSequence = 0
+let matcherWorker = null
+const matcherRequests = new Map()
+function getMatcherWorker() {
+  if (matcherWorker) return matcherWorker
+  const worker = new Worker(new URL('../workers/matcher.worker.js', import.meta.url), { type: 'module' })
+  worker.onmessage = event => {
+    const pending = matcherRequests.get(event.data.requestId)
+    if (!pending) return
+    matcherRequests.delete(event.data.requestId)
+    if (event.data.type === 'error') pending.reject(new Error(event.data.error || 'Recognition worker failed.'))
+    else pending.resolve(event.data.result)
+  }
+  worker.onerror = event => {
+    const error = new Error(event.message || 'Recognition worker could not start.')
+    for (const pending of matcherRequests.values()) pending.reject(error)
+    matcherRequests.clear()
+    worker.terminate()
+    if (matcherWorker === worker) matcherWorker = null
+  }
+  matcherWorker = worker
+  return worker
+}
+function runMatcher(payload) {
+  const worker = getMatcherWorker(), requestId = ++requestSequence
+  return new Promise((resolve, reject) => {
+    matcherRequests.set(requestId, { resolve, reject })
+    try { worker.postMessage({ ...payload, requestId }) }
+    catch (error) { matcherRequests.delete(requestId); reject(error) }
+  })
+}
 function loadImage(source) { return new Promise((resolve,reject)=>{ const image=new Image(); image.onload=()=>resolve(image); image.onerror=()=>reject(new Error('The screenshot could not be decoded.')); image.src=source }) }
 export async function readScreenshotPixels(source) {
   const image=await loadImage(source), canvas=document.createElement('canvas')
@@ -123,13 +153,7 @@ export async function recognizeStash({image,items,samples,onProgress}={}) {
   onProgress?.('Finding stash grid lines…')
   const imageData=await readScreenshotPixels(image),grid=detectStashGrid(imageData)
   onProgress?.('Matching icons inside detected stash cells…')
-  const worker=new Worker(new URL('../workers/matcher.worker.js',import.meta.url),{type:'module'}),requestId=++requestSequence
-  const result=await new Promise((resolve,reject)=>{
-    const cleanup=()=>worker.terminate()
-    worker.onmessage=event=>{if(event.data.requestId!==requestId)return;cleanup();if(event.data.type==='error')reject(new Error(event.data.error||'Recognition worker failed.'));else resolve(event.data.result)}
-    worker.onerror=event=>{cleanup();reject(new Error(event.message||'Recognition worker could not start.'))}
-    worker.postMessage({type:'detect',requestId,imageData,manifest,cells:grid.cells,settings:{cdnThreshold:.72,minMargin:.08}})
-  })
+  const result=await runMatcher({type:'detect',imageData,manifest,cells:grid.cells,settings:{cdnThreshold:.72,minMargin:.08}})
   const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
   return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
 }
