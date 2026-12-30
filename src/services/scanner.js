@@ -142,7 +142,7 @@ export function assignDetectionsToGrid(imageData,detections,grid) {
   for(let index=0;index<grid.cells.length;index++){
     const cell=grid.cells[index],detection=matched.get(index)
     if(!detection&&!cellHasContent(imageData,cell))continue
-    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,status:detection?.status||'unknown',bounds:cell,matchName:detection?.name||'',candidateName:detection?.candidateName||'',tier:detection?.tier||'',tierConfidence:detection?.tierConfidence||0,diagnosticScore:detection?.score||0})
+    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,status:detection?.status||'unknown',bounds:cell,matchName:detection?.name||'',candidateName:detection?.candidateName||'',tier:detection?.tier||'',tierConfidence:detection?.tierConfidence||0,diagnosticScore:detection?.score||0,candidateMargin:detection?.margin||0,secondCandidateScore:detection?.secondScore||0})
   }
   return slots
 }
