@@ -27,9 +27,8 @@ function sampleLuma(imageData,u,v,region={x:0,y:0,width:imageData.width,height:i
   return (.299*d[i]+.587*d[i+1]+.114*d[i+2])/255
 }
 function normalizeFeature(values){let mean=0;for(const value of values)mean+=value;mean/=Math.max(1,values.length);const centered=values.map(value=>value-mean),norm=Math.sqrt(centered.reduce((sum,value)=>sum+value*value,0))||1;return centered.map(value=>value/norm)}
-// Mask the stash stack-count (top-left) and tier numeral (bottom-right),
-// as well as the outer halo/border. Compare normalized luminance and edge
-// strength rather than raw RGB so Ninja artwork survives UI/background changes.
+// Mask the Arabic stack-count and Roman-tier corner from the base-artwork
+// descriptor. Tier is evaluated independently from its own bottom-right ROI.
 export function describeIcon(imageData,region={x:0,y:0,width:imageData.width,height:imageData.height}){
   const side=16,points=[]
   for(let y=0;y<side;y++)for(let x=0;x<side;x++){
@@ -76,17 +75,46 @@ async function templatePixels(template){
   }catch{pixelCache.delete(key);return null}
 }
 function fitPixels(pixels,width,height){
-  // Fit artwork inside one fixed-size target, preserving aspect ratio.
-  // A fixed output size keeps the entire Ninja catalogue in one matcher group.
+  // Trim transparent CDN padding before fitting; preserve a small halo margin.
+  let left=pixels.width,top=pixels.height,right=-1,bottom=-1
+  for(let y=0;y<pixels.height;y++)for(let x=0;x<pixels.width;x++)if(pixels.data[(y*pixels.width+x)*4+3]>20){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
+  if(right<left||bottom<top){left=0;top=0;right=pixels.width-1;bottom=pixels.height-1}
+  const pad=Math.max(1,Math.round(Math.max(right-left+1,bottom-top+1)*.035))
+  left=Math.max(0,left-pad);top=Math.max(0,top-pad);right=Math.min(pixels.width-1,right+pad);bottom=Math.min(pixels.height-1,bottom+pad)
+  const cropWidth=right-left+1,cropHeight=bottom-top+1
   const source=new OffscreenCanvas(pixels.width,pixels.height),sourceCtx=source.getContext('2d')
   sourceCtx.putImageData(pixels,0,0)
   const target=new OffscreenCanvas(width,height),ctx=target.getContext('2d',{willReadFrequently:true})
   ctx.clearRect(0,0,width,height)
-  const scale=Math.min(width/pixels.width,height/pixels.height)
-  const drawWidth=Math.max(1,Math.round(pixels.width*scale)),drawHeight=Math.max(1,Math.round(pixels.height*scale))
-  ctx.drawImage(source,(width-drawWidth)/2,(height-drawHeight)/2,drawWidth,drawHeight)
+  const scale=Math.min(width/cropWidth,height/cropHeight),drawWidth=Math.max(1,Math.round(cropWidth*scale)),drawHeight=Math.max(1,Math.round(cropHeight*scale))
+  ctx.drawImage(source,left,top,cropWidth,cropHeight,(width-drawWidth)/2,(height-drawHeight)/2,drawWidth,drawHeight)
   return ctx.getImageData(0,0,width,height)
 }
+export function classifyRomanTier(imageData,cell){
+  // Detect the small bright Roman strokes in the bottom-right tier badge.
+  // Return null rather than guessing when the evidence is weak or obscured.
+  const {data,width,height}=imageData,x0=Math.max(0,Math.floor(cell.x+cell.w*.73)),x1=Math.min(width,Math.ceil(cell.x+cell.w*.96)),y0=Math.max(0,Math.floor(cell.y+cell.h*.73)),y1=Math.min(height,Math.ceil(cell.y+cell.h*.96))
+  const rw=x1-x0,rh=y1-y0;if(rw<5||rh<5)return null
+  const mask=new Uint8Array(rw*rh)
+  for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){const i=((y0+y)*width+x0+x)*4,r=data[i],g=data[i+1],b=data[i+2],max=Math.max(r,g,b),min=Math.min(r,g,b);mask[y*rw+x]=(max>155&&r>g*.82&&g>b*.72&&max-min>18)?1:0}
+  const seen=new Uint8Array(mask.length),strokes=[]
+  for(let i=0;i<mask.length;i++){if(!mask[i]||seen[i])continue;const stack=[i];seen[i]=1;let minX=rw,minY=rh,maxX=0,maxY=0,area=0
+    while(stack.length){const p=stack.pop(),x=p%rw,y=Math.floor(p/rw);area++;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)
+      for(let yy=Math.max(0,y-1);yy<=Math.min(rh-1,y+1);yy++)for(let xx=Math.max(0,x-1);xx<=Math.min(rw-1,x+1);xx++){const q=yy*rw+xx;if(mask[q]&&!seen[q]){seen[q]=1;stack.push(q)}}}
+    const cw=maxX-minX+1,ch=maxY-minY+1
+    if(area>=2&&area<=Math.max(28,rw*rh*.18)&&ch>=rh*.22&&ch>=cw*1.15)strokes.push({x:(minX+maxX)/2,area})
+  }
+  strokes.sort((a,b)=>a.x-b.x)
+  // Merge nearby fragments belonging to the same numeral stroke.
+  const groups=[];for(const stroke of strokes){const last=groups.at(-1);if(last&&stroke.x-last.at(-1).x<Math.max(2,rw*.12))last.push(stroke);else groups.push([stroke])}
+  const count=groups.length
+  if(count===2)return {tier:2,label:'II',confidence:.72}
+  if(count===3)return {tier:3,label:'III',confidence:.72}
+  if(count===0)return {tier:1,label:'Base',confidence:.60}
+  return null
+}
+function tierFromVariant(variant){const value=String(variant||'').toLowerCase();if(/perfect|\biii\b|tier\s*3/.test(value))return 3;if(/greater|\bii\b|tier\s*2/.test(value))return 2;if(!value||/base|normal|standard|\bi\b/.test(value))return 1;return null}
+
 function getCacheKey(manifest,cells){
   const w=cells.length?Math.round(cells.reduce((s,c)=>s+c.w,0)/cells.length):0
   const h=cells.length?Math.round(cells.reduce((s,c)=>s+c.h,0)/cells.length):0
@@ -141,12 +169,17 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
   const best=ranked[0],second=ranked[1]?.score||0
   if(!best||best.score<settingsCandidateFloor)return null
   const gate=gateCandidate(best.score,second,margin,threshold)
-  const sameVariantGroup=ranked.some((candidate,i)=>i>0&&best.item.romanNumeralGroup&&candidate.item.romanNumeralGroup===best.item.romanNumeralGroup)
-  const requiresReview=Boolean(best.item.requiresVariantReview||sameVariantGroup)
+  const family=best.item.romanNumeralGroup
+  const siblings=family?ranked.filter(candidate=>candidate.item.romanNumeralGroup===family):[best]
+  const tierResult=classifyRomanTier(patch,cell)
+  const tierCandidates=siblings.filter(candidate=>candidate.item.tier===tierResult?.tier)
+  const selected=tierResult&&tierCandidates.length===1?tierCandidates[0]:best
+  const ambiguousTier=siblings.length>1&&(!tierResult||tierCandidates.length!==1)
+  const requiresReview=Boolean(ambiguousTier||best.item.requiresVariantReview)
   // Never publish an unverified candidate as an identified stash item.
   // A rejected guess is more harmful than an unrecognized cell in a valuation tool.
-  if(!gate.accepted||requiresReview)return null
-  return {itemId:best.item.itemId||best.item.id,name:best.item.name||best.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:'accepted',sourceType:best.item.sourceType||'library-native-scale',romanNumeralGroup:best.item.romanNumeralGroup||null,requiresVariantReview:false}
+  if(!gate.accepted||requiresReview)return {cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,candidateName:selected.item.name||selected.item.id,candidateItemId:selected.item.itemId||selected.item.id,score:best.score,margin:gate.margin,status:'review',tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0,romanNumeralGroup:family||null}
+  return {itemId:selected.item.itemId||selected.item.id,name:selected.item.name||selected.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:'accepted',sourceType:selected.item.sourceType||'library-native-scale',romanNumeralGroup:family||null,tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0}
 }
 async function detect(imageData,manifest=[],cells=[],settings={}){
   const {width,height,data}=imageData
