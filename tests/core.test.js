@@ -6,6 +6,8 @@ assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
 assert.equal(gateCandidate(.96,.94,.05,.82).accepted,false)
 assert.equal(gateCandidate(.90,.80,.05,.93).accepted,false)
+assert.equal(gateCandidate(.89,.70,.12,.90).accepted,false)
+assert.equal(gateCandidate(.95,.82,.12,.90).accepted,true)
 assert.equal(tieBreakRoman([{score:.99,romanNumeralGroup:'tier'},{score:.98,romanNumeralGroup:'tier'}],.05,.82).needsReview,true)
 const pixels={width:3,height:2,data:new Uint8ClampedArray([255,0,0,255,0,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255,0,0,0,255])}
 assert.equal(hammingDistance(differenceHash(pixels),differenceHash(pixels)),0)
