@@ -29,6 +29,16 @@ function sampleLuma(imageData,u,v,region={x:0,y:0,width:imageData.width,height:i
 function normalizeFeature(values){let mean=0;for(const value of values)mean+=value;mean/=Math.max(1,values.length);const centered=values.map(value=>value-mean),norm=Math.sqrt(centered.reduce((sum,value)=>sum+value*value,0))||1;return centered.map(value=>value/norm)}
 // Mask the Arabic stack-count and Roman-tier corner from the base-artwork
 // descriptor. Tier is evaluated independently from its own bottom-right ROI.
+function sampleRgb(imageData,u,v,region={x:0,y:0,width:imageData.width,height:imageData.height}){
+  const x=Math.min(imageData.width-1,Math.max(0,Math.round(region.x+u*(region.width-1)))),y=Math.min(imageData.height-1,Math.max(0,Math.round(region.y+v*(region.height-1)))),i=(y*imageData.width+x)*4,d=imageData.data
+  const alpha=(d[i+3]??255)/255
+  // Composite any remaining transparency against the approximate in-game
+  // stash background rather than treating transparent RGB as black.
+  return [0,1,2].map(channel=>((d[i+channel]||0)*alpha+[13,17,35][channel]*(1-alpha))/255)
+}
+// Hybrid descriptor: luminance structure plus two opponent-colour channels
+// and edge strength. This retains colour cues that the previous grayscale-only
+// matcher discarded, while remaining compact and inexpensive to compare.
 export function describeIcon(imageData,region={x:0,y:0,width:imageData.width,height:imageData.height}){
   const side=16,points=[]
   for(let y=0;y<side;y++)for(let x=0;x<side;x++){
@@ -36,14 +46,30 @@ export function describeIcon(imageData,region={x:0,y:0,width:imageData.width,hei
     if((u<.30&&v<.30)||(u>.70&&v>.70))continue
     points.push({u,v})
   }
-  const gray=points.map(({u,v})=>sampleLuma(imageData,u,v,region))
+  const rgb=points.map(({u,v})=>sampleRgb(imageData,u,v,region))
+  const luminance=rgb.map(([r,g,b])=>.299*r+.587*g+.114*b)
+  const redGreen=rgb.map(([r,g])=>r-g)
+  const blueYellow=rgb.map(([r,g,b])=>b-(r+g)/2)
   const edges=points.map(({u,v})=>{
-    const dx=sampleLuma(imageData,Math.min(.99,u+.025),v,region)-sampleLuma(imageData,Math.max(.01,u-.025),v,region)
-    const dy=sampleLuma(imageData,u,Math.min(.99,v+.025),region)-sampleLuma(imageData,u,Math.max(.01,v-.025),region)
+    const left=sampleRgb(imageData,Math.max(.01,u-.025),v,region),right=sampleRgb(imageData,Math.min(.99,u+.025),v,region)
+    const up=sampleRgb(imageData,u,Math.max(.01,v-.025),region),down=sampleRgb(imageData,u,Math.min(.99,v+.025),region)
+    const dx=.299*(right[0]-left[0])+.587*(right[1]-left[1])+.114*(right[2]-left[2])
+    const dy=.299*(down[0]-up[0])+.587*(down[1]-up[1])+.114*(down[2]-up[2])
     return Math.hypot(dx,dy)
   })
-  const a=normalizeFeature(gray),b=normalizeFeature(edges),out=new Float32Array(a.length+b.length)
-  for(let i=0;i<a.length;i++){out[i]=a[i]*Math.sqrt(.42);out[i+a.length]=b[i]*Math.sqrt(.58)}
+  const channels=[
+    {values:luminance,weight:.24},
+    {values:redGreen,weight:.20},
+    {values:blueYellow,weight:.20},
+    {values:edges,weight:.36}
+  ]
+  const normalized=channels.map(channel=>normalizeFeature(channel.values))
+  const out=new Float32Array(normalized.reduce((sum,channel)=>sum+channel.length,0))
+  let offset=0
+  for(let channel=0;channel<normalized.length;channel++){
+    const values=normalized[channel],scale=Math.sqrt(channels[channel].weight)
+    for(let i=0;i<values.length;i++)out[offset++]=values[i]*scale
+  }
   return out
 }
 function descriptor(imageData,x=0,y=0,width=imageData.width,height=imageData.height){return describeIcon(imageData,{x,y,width,height})}
@@ -86,6 +112,8 @@ function fitPixels(pixels,width,height){
   sourceCtx.putImageData(pixels,0,0)
   const target=new OffscreenCanvas(width,height),ctx=target.getContext('2d',{willReadFrequently:true})
   ctx.clearRect(0,0,width,height)
+  // Ninja icons are transparent; composite onto the approximate in-game stash background.
+  ctx.fillStyle='rgb(13,17,35)';ctx.fillRect(0,0,width,height)
   const scale=Math.min(width/cropWidth,height/cropHeight),drawWidth=Math.max(1,Math.round(cropWidth*scale)),drawHeight=Math.max(1,Math.round(cropHeight*scale))
   ctx.drawImage(source,left,top,cropWidth,cropHeight,(width-drawWidth)/2,(height-drawHeight)/2,drawWidth,drawHeight)
   return ctx.getImageData(0,0,width,height)
