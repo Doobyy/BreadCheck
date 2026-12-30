@@ -74,7 +74,16 @@ export function describeIcon(imageData,region={x:0,y:0,width:imageData.width,hei
 }
 function descriptor(imageData,x=0,y=0,width=imageData.width,height=imageData.height){return describeIcon(imageData,{x,y,width,height})}
 function correlation(a,b){let score=0;for(let i=0;i<a.length;i++)score+=a[i]*b[i];return score}
-export function rankTemplateCandidates(templates,vector){const byItem=new Map();for(const template of templates){const itemId=template.item.itemId||template.item.id;if(!itemId)continue;const score=correlation(vector,template.vector),previous=byItem.get(itemId);if(!previous||score>previous.score)byItem.set(itemId,{item:template.item,score})}return [...byItem.values()].sort((a,b)=>b.score-a.score)}
+function canonicalCandidateKey(item){
+  // Library records can have different internal IDs while describing the
+  // same in-game item. Collapse those duplicate labels, but keep tiers and
+  // gem levels distinct because they are meaningful item identities.
+  const name=String(item.name||item.baseType||item.itemId||item.id||'').trim().toLowerCase().replace(/\\s+/g,' ')
+  const variant=String(item.variant||'').trim().toLowerCase().replace(/\\s+/g,' ')
+  const tier=item.tier??''
+  return [name,variant,tier].join('|')
+}
+export function rankTemplateCandidates(templates,vector){const byItem=new Map();for(const template of templates){const item=template.item,key=canonicalCandidateKey(item);if(!key)continue;const score=correlation(vector,template.vector),previous=byItem.get(key);if(!previous||score>previous.score)byItem.set(key,{item,score})}return [...byItem.values()].sort((a,b)=>b.score-a.score)}
 async function templatePixels(template){
   const source=template.dataUrl||template.icon||template.url
   if(!source||typeof OffscreenCanvas==='undefined')return null
@@ -189,8 +198,8 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
     for(const template of templates){
       let score=-1
       for(const vector of patches){const candidate=correlation(template.vector,vector);if(candidate>score)score=candidate}
-      const itemId=template.item.itemId||template.item.id,previous=bestByItem.get(itemId)
-      if(!previous||score>previous.score)bestByItem.set(itemId,{item:template.item,score})
+      const key=canonicalCandidateKey(template.item),previous=bestByItem.get(key)
+      if(!previous||score>previous.score)bestByItem.set(key,{item:template.item,score})
     }
   }
   const ranked=[...bestByItem.values()].sort((a,b)=>b.score-a.score)
