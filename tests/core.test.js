@@ -18,6 +18,15 @@ const ranked = rankTemplateCandidates([
 ], [1, 0])
 assert.equal(ranked.length, 2)
 assert.equal(ranked[0].item.itemId, 'a')
+const duplicateLabels = rankTemplateCandidates([
+  { item: { itemId: 'divine-a', name: 'Divine Orb', tier: 1 }, vector: [1, 0] },
+  { item: { itemId: 'divine-b', name: 'Divine Orb', tier: 1 }, vector: [.99, .01] },
+  { item: { itemId: 'greater-divine', name: 'Divine Orb', variant: 'Greater', tier: 2 }, vector: [.98, .02] },
+  { item: { itemId: 'gem-1', name: 'Uncut Support Gem Level 1' }, vector: [.97, .03] },
+  { item: { itemId: 'gem-5', name: 'Uncut Support Gem Level 5' }, vector: [.96, .04] }
+], [1, 0])
+assert.equal(duplicateLabels.length, 4, 'duplicate library records collapse, but distinct tiers and gem levels remain')
+assert.equal(duplicateLabels[0].item.itemId, 'divine-a')
 const manifest = buildRecognitionManifest([{ id: 'a', name: 'A', ninjaIcon: 'https://assets.poe.ninja/item.webp', variant: 'Greater', marketLink: { type: 'Currency' } }], [{ id: 's', itemId: 'a', recognitionImage: 'data:image/png;base64,AA==' }])
 assert.equal(manifest.length, 2)
 assert.equal(manifest[0].sourceType, 'user-sample')
