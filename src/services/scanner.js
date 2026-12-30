@@ -48,8 +48,8 @@ export function buildRecognitionManifest(items,samples) {
     icon: `${import.meta.env?.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'}/api/image?url=${encodeURIComponent(item.ninjaIcon)}`,
     sourceType: 'poe.ninja-cdn',
     variant: item.variant || '',
-    tier: item.recognitionTier || (item.variant ? (/perfect|\\biii\\b|tier\\s*3/i.test(item.variant)?3:/greater|\\bii\\b|tier\\s*2/i.test(item.variant)?2:null) : 1),
-    romanNumeralGroup: item.romanNumeralGroup || (item.variant ? `${item.marketLink?.type || item.category}:${item.baseType || item.name}` : null)
+    tier: item.recognitionTier || (item.variant ? (/perfect|\biii\b|tier\s*3/i.test(item.variant)?3:/greater|\bii\b|tier\s*2/i.test(item.variant)?2:null) : 1),
+    romanNumeralGroup: item.romanNumeralGroup || `${item.marketLink?.type || item.category}:${item.baseType || item.marketLink?.baseType || item.name}`
   })))
 }
 function axisEdgeProfile(imageData,axis,crossStart,crossEnd) {
