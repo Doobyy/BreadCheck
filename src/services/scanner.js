@@ -15,7 +15,7 @@ export function buildRecognitionManifest(items,samples) {
     id: `ninja:${item.id}`,
     itemId: item.id,
     name: item.name,
-    icon: item.ninjaIcon,
+    icon: `${import.meta.env?.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'}/api/image?url=${encodeURIComponent(item.ninjaIcon)}`,
     sourceType: 'poe.ninja-cdn',
     variant: item.variant || '',
     requiresVariantReview: Boolean(item.variant),
