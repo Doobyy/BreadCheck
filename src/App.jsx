@@ -42,13 +42,38 @@ function Scanner({ items, samples = [], prices, onSaved }) {
     try {
       const result = await recognizeStash({ image, items, samples })
       setGrid({ ...result.grid, imageWidth: result.imageWidth, imageHeight: result.imageHeight })
-      setSlots(result.slots)
+      setSlots(result.slots.map(slot => ({ ...slot, guessItemId: slot.itemId, actualItemId: '' })))
       const identified = result.slots.filter(slot => slot.itemId).length
       setNotice(`Auto-grid found (${Math.round(result.grid.confidenceX * 100)}% vertical / ${Math.round(result.grid.confidenceY * 100)}% horizontal line confidence). ${result.slots.length} occupied cells · ${identified} matched · ${result.slots.length - identified} need review.${result.warning ? ` ${result.warning}` : ''}`)
       if (!result.slots.length) setNotice('Grid found, but no occupied cells were detected.')
     } catch (error) {
       setNotice(error.message || 'Grid detection or recognition failed.')
     } finally { setScanning(false) }
+  }
+  async function copyDebugReport() {
+    const report = {
+      format: 'breadcheck-recognition-debug-v1',
+      createdAt: new Date().toISOString(),
+      grid: grid ? { confidenceX: grid.confidenceX, confidenceY: grid.confidenceY } : null,
+      cells: slots.map(s => ({
+        slot: s.slot,
+        guess: s.candidateName || s.matchName || items.find(i => i.id === s.guessItemId)?.name || null,
+        guessItemId: s.guessItemId || null,
+        acceptedByRecognizer: s.status === 'accepted',
+        topScore: s.diagnosticScore ?? null,
+        margin: s.candidateMargin ?? null,
+        rankedCandidates: (s.topCandidates || []).map(c => ({ name: c.name, score: c.score })),
+        actual: s.actualItemId === '__empty__' ? 'NOT_AN_ITEM' : items.find(i => i.id === s.actualItemId)?.name || null,
+        quantityEntered: s.qty || null
+      }))
+    }
+    const output = JSON.stringify(report, null, 2)
+    try {
+      await navigator.clipboard.writeText(output)
+      setNotice('Debug report copied. Paste it into the BreadCheck chat.')
+    } catch {
+      window.prompt('Copy this BreadCheck debug report:', output)
+    }
   }
   function save() {
     const detections = slots.map(s => ({ ...s, item: items.find(i => i.id === s.itemId)?.name || 'Unknown item' }))
@@ -69,7 +94,7 @@ function Scanner({ items, samples = [], prices, onSaved }) {
     height: `${(grid.yLines.at(-1) - grid.yLines[0]) / grid.imageHeight * 100}%`,
     gridTemplateColumns: 'repeat(12, 1fr)', gridTemplateRows: 'repeat(5, 1fr)'
   } : null
-  return <section><div className="eyebrow">/ SCANNER</div><div className="panel"><div className="panel-head"><div><small>PASS 1 · AUTO GRID + ITEM IDENTITY</small><h2>Scan a stash screenshot</h2></div><span className="muted">Grid lines and cell positions are detected from each screenshot</span></div><div className="dropzone" onClick={() => !image && input.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); ingest(e.dataTransfer.files[0]) }}><input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => ingest(e.target.files[0])} />{image ? <div className="scan-preview"><img src={image} alt="stash screenshot" /><div className="scan-grid-overlay" style={gridStyle}>{grid && Array.from({length:60},(_,i)=><span key={i}/>)}</div></div> : <><strong>Drop or click to upload a stash screenshot</strong><span>PNG, JPG, JPEG, WebP · clipboard paste is supported</span></>}</div><div className="toolbar scan-toolbar"><button className="primary" onClick={detect} disabled={!image || scanning}>{scanning ? 'ANALYSING…' : 'DETECT GRID + ITEMS'}</button><span className="notice-inline">{notice}</span></div>{slots.length > 0 && <div className="review"><div className="review-head">{slots.length} OCCUPIED CELLS · {slots.filter(s => s.itemId).length} IDENTIFIED · QUANTITY OCR NOT YET RUN</div><table><thead><tr><th>SLOT</th><th>CANONICAL ITEM</th><th>QTY</th><th>IDENTITY</th></tr></thead><tbody>{slots.map(s => <tr key={s.id}><td>{s.slot}</td><td><select value={s.itemId} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, itemId: e.target.value } : x))}><option value="">Unknown / select…</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ` · ${i.variant}` : ''}</option>)}</select>{s.matchName && <small className="match-detail">MATCH: {s.matchName} · {(s.identityConfidence * 100).toFixed(0)}%</small>}{!s.itemId && s.candidateName && <><small className="match-detail">TOP CANDIDATE (NOT ACCEPTED): {s.candidateName} · {(s.diagnosticScore * 100).toFixed(0)}% · margin {(s.candidateMargin * 100).toFixed(0)}%</small>{s.topCandidates?.length > 1 && <small className="match-detail">RANKED: {s.topCandidates.map((candidate, index) => `${index + 1}. ${candidate.name} ${(candidate.score * 100).toFixed(0)}%`).join(' · ')}</small>}</>}</td><td><input className="cell-input" inputMode="numeric" value={s.qty} placeholder="OCR pending" onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, qty: e.target.value.replace(/[^0-9]/g, '') } : x))} /></td><td>{s.itemId ? <span className="review-badge">{s.status === 'accepted' ? 'MATCHED' : 'REVIEW'}</span> : <span className="unknown">UNKNOWN</span>}</td></tr>)}</tbody></table><button className="primary" onClick={save}>SAVE SCAN</button></div>}</div></section>
+  return <section><div className="eyebrow">/ SCANNER</div><div className="panel"><div className="panel-head"><div><small>PASS 1 · AUTO GRID + ITEM IDENTITY</small><h2>Scan a stash screenshot</h2></div><span className="muted">Grid lines and cell positions are detected from each screenshot</span></div><div className="dropzone" onClick={() => !image && input.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); ingest(e.dataTransfer.files[0]) }}><input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => ingest(e.target.files[0])} />{image ? <div className="scan-preview"><img src={image} alt="stash screenshot" /><div className="scan-grid-overlay" style={gridStyle}>{grid && Array.from({length:60},(_,i)=><span key={i}/>)}</div></div> : <><strong>Drop or click to upload a stash screenshot</strong><span>PNG, JPG, JPEG, WebP · clipboard paste is supported</span></>}</div><div className="toolbar scan-toolbar"><button className="primary" onClick={detect} disabled={!image || scanning}>{scanning ? 'ANALYSING…' : 'DETECT GRID + ITEMS'}</button><span className="notice-inline">{notice}</span></div>{slots.length > 0 && <div className="review"><div className="review-head">{slots.length} OCCUPIED CELLS · {slots.filter(s => s.itemId).length} IDENTIFIED · QUANTITY OCR NOT YET RUN</div><div className="debug-toolbar"><span>DEBUG LABELS · choose the actual item without changing the original guess.</span><button className="ghost small" onClick={copyDebugReport}>COPY DEBUG REPORT</button></div><table><thead><tr><th>SLOT</th><th>RECOGNIZER GUESS + RANKING</th><th>SCAN OVERRIDE</th><th>ACTUAL ITEM · DEBUG</th><th>QTY</th><th>IDENTITY</th></tr></thead><tbody>{slots.map(s => { const guess = items.find(i => i.id === s.guessItemId); return <tr key={s.id}><td>{s.slot}</td><td><strong>{s.candidateName || s.matchName || guess?.name || 'No guess'}</strong>{s.diagnosticScore > 0 && <small className="match-detail">TOP SCORE: {(s.diagnosticScore * 100).toFixed(0)}% · MARGIN {(s.candidateMargin * 100).toFixed(0)}%</small>}{s.topCandidates?.length > 0 && <small className="match-detail">RANKED: {s.topCandidates.map((c, i) => (i + 1) + '. ' + c.name + ' ' + (c.score * 100).toFixed(0) + '%').join(' · ')}</small>}</td><td><select value={s.itemId} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, itemId: e.target.value } : x))}><option value="">Unknown / select…</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ' · ' + i.variant : ''}</option>)}</select></td><td><select className="debug-truth-select" value={s.actualItemId || ''} onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, actualItemId: e.target.value } : x))}><option value="">Choose actual item…</option><option value="__empty__">Not an item / false detection</option>{items.filter(i => i.settings?.enabled !== false).map(i => <option value={i.id} key={i.id}>{i.name}{i.variant ? ' · ' + i.variant : ''}</option>)}</select></td><td><input className="cell-input" inputMode="numeric" value={s.qty} placeholder="OCR pending" onChange={e => setSlots(slots.map(x => x.id === s.id ? { ...x, qty: e.target.value.replace(/[^0-9]/g, '') } : x))} /></td><td>{s.itemId ? <span className="review-badge">{s.status === 'accepted' ? 'MATCHED' : 'REVIEW'}</span> : <span className="unknown">UNKNOWN</span>}</td></tr> })}</tbody></table><div className="debug-toolbar"><button className="ghost small" onClick={copyDebugReport}>COPY DEBUG REPORT</button><span>Paste the copied report back into the chat.</span></div><button className="primary" onClick={save}>SAVE SCAN</button></div>}</div></section>
 }
 function Library({ items, samples, prices, setItems, setSamples, flash }) {
   const [editing, setEditing] = useState(null), [query, setQuery] = useState(''), [category, setCategory] = useState('All'), [cropSource, setCropSource] = useState(null), [marketOptions, setMarketOptions] = useState([]), [marketLoading, setMarketLoading] = useState(false), [marketError, setMarketError] = useState(''), [ninjaSyncing, setNinjaSyncing] = useState(false), cropFile = useRef(), visible = items.filter(i => (!query || i.name.toLowerCase().includes(query.toLowerCase())) && (category === 'All' || i.category === category))
