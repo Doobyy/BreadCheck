@@ -16,7 +16,7 @@ export const POE2_MARKET_CATEGORIES = [
   { type: 'Forgemarks', label: 'Forgemarks & Bloodmarks', kind: 'exchange' }
 ]
 
-export const MARKET_WORKER_URL = import.meta.env.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'
+export const MARKET_WORKER_URL = import.meta.env?.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'
 
 async function workerJson(path, fetcher = fetch) {
   const response = await fetcher(`${MARKET_WORKER_URL}${path}`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
