@@ -166,11 +166,14 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
     }
   }
   const ranked=[...bestByItem.values()].sort((a,b)=>b.score-a.score)
-  const best=ranked[0],second=ranked[1]?.score||0
+  const best=ranked[0]
   if(!best||best.score<settingsCandidateFloor)return null
-  const gate=gateCandidate(best.score,second,margin,threshold)
   const family=best.item.romanNumeralGroup
   const siblings=family?ranked.filter(candidate=>candidate.item.romanNumeralGroup===family):[best]
+  // Tier siblings share artwork, so they must not compete against one another
+  // in the identity margin. Compare the winning family against other families.
+  const second=ranked.find(candidate=>!family||candidate.item.romanNumeralGroup!==family)?.score||0
+  const gate=gateCandidate(best.score,second,margin,threshold)
   const tierResult=classifyRomanTier(patch,cell)
   const tierCandidates=siblings.filter(candidate=>candidate.item.tier===tierResult?.tier)
   const selected=tierResult&&tierCandidates.length===1?tierCandidates[0]:best
