@@ -13,16 +13,7 @@ export const POE2_MARKET_CATEGORIES = [
   { type: 'Delirium', label: 'Liquid Emotions', kind: 'exchange' },
   { type: 'Breach', label: 'Catalysts', kind: 'exchange' },
   { type: 'Verisium', label: 'Verisium', kind: 'exchange' },
-  { type: 'Forgemarks', label: 'Forgemarks & Bloodmarks', kind: 'exchange' },
-  { type: 'UniqueWeapons', label: 'Unique Weapons', kind: 'stash' },
-  { type: 'UniqueArmours', label: 'Unique Armours', kind: 'stash' },
-  { type: 'UniqueAccessories', label: 'Unique Accessories', kind: 'stash' },
-  { type: 'UniqueFlasks', label: 'Unique Flasks', kind: 'stash' },
-  { type: 'UniqueCharms', label: 'Unique Charms', kind: 'stash' },
-  { type: 'UniqueJewels', label: 'Unique Jewels', kind: 'stash' },
-  { type: 'UniqueSanctumRelics', label: 'Unique Relics', kind: 'stash' },
-  { type: 'UniqueTablets', label: 'Unique Tablets', kind: 'stash' },
-  { type: 'PrecursorTablets', label: 'Precursor Tablets', kind: 'stash' }
+  { type: 'Forgemarks', label: 'Forgemarks & Bloodmarks', kind: 'exchange' }
 ]
 
 export const MARKET_WORKER_URL = import.meta.env.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'
