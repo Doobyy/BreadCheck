@@ -16,6 +16,11 @@ export function readStackCount(){return null}
 const DESCRIPTOR_SIDE=12
 const pixelCache=new Map()
 let preparedCacheKey='',preparedCache=[]
+async function mapLimit(items,limit,fn){
+  const results=new Array(items.length);let next=0
+  const workers=Array.from({length:Math.min(limit,items.length)},async()=>{while(true){const index=next++;if(index>=items.length)return;results[index]=await fn(items[index])}})
+  await Promise.all(workers);return results
+}
 function normalizeVector(values){let mean=0;for(let i=0;i<values.length;i++)mean+=values[i];mean/=values.length;const out=new Float32Array(values.length);let norm=0;for(let i=0;i<values.length;i++){out[i]=values[i]-mean;norm+=out[i]*out[i]}const scale=Math.sqrt(norm)||1;for(let i=0;i<out.length;i++)out[i]/=scale;return out}
 function descriptor(imageData,x=0,y=0,width=imageData.width,height=imageData.height){const {data}=imageData,side=DESCRIPTOR_SIDE,values=new Float32Array(side*side*3);let p=0;for(let gy=0;gy<side;gy++)for(let gx=0;gx<side;gx++){const sx=Math.min(imageData.width-1,Math.max(0,Math.floor(x+(gx+.5)*width/side))),sy=Math.min(imageData.height-1,Math.max(0,Math.floor(y+(gy+.5)*height/side))),i=(sy*imageData.width+sx)*4;values[p++]=data[i]/255;values[p++]=data[i+1]/255;values[p++]=data[i+2]/255}return normalizeVector(values)}
 function correlation(a,b){let score=0;for(let i=0;i<a.length;i++)score+=a[i]*b[i];return score}
@@ -23,20 +28,27 @@ export function rankTemplateCandidates(templates,vector){const byItem=new Map();
 async function templatePixels(template){
   const source=template.dataUrl||template.icon||template.url
   if(!source||typeof OffscreenCanvas==='undefined')return null
-  const key=String(template.id||template.itemId||'')+'|'+source
+  // Many Ninja listings intentionally share one CDN icon. Cache by source URL,
+  // not item ID, so the shared image is downloaded and decoded only once.
+  const key=source
   if(pixelCache.has(key))return pixelCache.get(key)
-  let bitmap
+  const loading=(async()=>{
+    let bitmap
+    try{
+      const response=await fetch(source)
+      if(!response.ok)throw new Error('Image fetch failed')
+      bitmap=await createImageBitmap(await response.blob())
+      const canvas=new OffscreenCanvas(bitmap.width,bitmap.height),ctx=canvas.getContext('2d',{willReadFrequently:true})
+      ctx.drawImage(bitmap,0,0)
+      return ctx.getImageData(0,0,bitmap.width,bitmap.height)
+    }finally{bitmap?.close?.()}
+  })()
+  pixelCache.set(key,loading)
   try{
-    const response=await fetch(source)
-    if(!response.ok)throw new Error('Image fetch failed')
-    bitmap=await createImageBitmap(await response.blob())
-    const canvas=new OffscreenCanvas(bitmap.width,bitmap.height),ctx=canvas.getContext('2d',{willReadFrequently:true})
-    ctx.drawImage(bitmap,0,0)
-    const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height)
-    pixelCache.set(key,pixels)
+    const pixels=await loading
     if(pixelCache.size>700)pixelCache.delete(pixelCache.keys().next().value)
     return pixels
-  }catch{return null}finally{bitmap?.close?.()}
+  }catch{pixelCache.delete(key);return null}
 }
 function resizePixels(pixels,width,height){
   const source=new OffscreenCanvas(pixels.width,pixels.height),sourceCtx=source.getContext('2d')
@@ -56,10 +68,9 @@ async function prepareTemplates(manifest,cells=[]){
   const averageWidth=cells.length?cells.reduce((sum,cell)=>sum+cell.w,0)/cells.length:64
   const averageHeight=cells.length?cells.reduce((sum,cell)=>sum+cell.h,0)/cells.length:64
   const targetWidth=Math.max(12,Math.round(averageWidth*.76)),targetHeight=Math.max(12,Math.round(averageHeight*.76))
-  const prepared=[]
-  for(const item of manifest){
+  const prepared=await mapLimit(manifest,8,async item=>{
     let pixels=await templatePixels(item)
-    if(!pixels||pixels.width<6||pixels.height<6)continue
+    if(!pixels||pixels.width<6||pixels.height<6)return null
     // Only Ninja CDN artwork is resized. User-created crops remain at their
     // exact captured pixel dimensions and are compared at native 1:1 scale.
     if(item.sourceType==='poe.ninja-cdn'){
@@ -67,11 +78,12 @@ async function prepareTemplates(manifest,cells=[]){
       const width=Math.max(6,Math.round(pixels.width*scale)),height=Math.max(6,Math.round(pixels.height*scale))
       if(width!==pixels.width||height!==pixels.height)pixels=resizePixels(pixels,width,height)
     }
-    prepared.push({item,width:pixels.width,height:pixels.height,vector:descriptor(pixels)})
-  }
+    return {item,width:pixels.width,height:pixels.height,vector:descriptor(pixels)}
+  })
+  const usable=prepared.filter(Boolean)
   preparedCacheKey=cacheKey
-  preparedCache=prepared
-  return prepared
+  preparedCache=usable
+  return usable
 }
 function scoreAt(data,width,height,x,y,template){
   const tw=template.width,th=template.height
