@@ -16,7 +16,11 @@ const ranked = rankTemplateCandidates([
 ], [1, 0])
 assert.equal(ranked.length, 2)
 assert.equal(ranked[0].item.itemId, 'a')
-const manifest = buildRecognitionManifest([{ id: 'a', name: 'A', ninjaIcon: 'https://assets.poe.ninja/item.webp', variant: 'Greater', marketLink: { type: 'Currency' } }], [{ id: 's', itemId: 'a', recognitionImage: 'data:image/png;base64,AA==' }])\nassert.equal(manifest.length, 2)\nassert.equal(manifest[0].sourceType, 'user-sample')\nassert.equal(manifest[1].sourceType, 'poe.ninja-cdn')\nassert.equal(manifest[1].requiresVariantReview, true)
+const manifest = buildRecognitionManifest([{ id: 'a', name: 'A', ninjaIcon: 'https://assets.poe.ninja/item.webp', variant: 'Greater', marketLink: { type: 'Currency' } }], [{ id: 's', itemId: 'a', recognitionImage: 'data:image/png;base64,AA==' }])
+assert.equal(manifest.length, 2)
+assert.equal(manifest[0].sourceType, 'user-sample')
+assert.equal(manifest[1].sourceType, 'poe.ninja-cdn')
+assert.equal(manifest[1].requiresVariantReview, true)
 const syntheticProfile = new Float32Array(250)
 for (let i = 0; i < 13; i++) syntheticProfile[20 + i * 15] = 20
 const detectedLines = detectAxisGridLines(syntheticProfile, 13, 15, 15)
