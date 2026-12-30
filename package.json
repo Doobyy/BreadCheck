@@ -6,9 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node tests/core.test.js",
-    "predev": "node scripts/fetch-market-data.mjs",
-    "prebuild": "node scripts/fetch-market-data.mjs"
+    "test": "node tests/core.test.js"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
