@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon } from '../src/workers/matcher.worker.js'
+import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines } from '../src/services/scanner.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
@@ -22,7 +22,8 @@ const manifest = buildRecognitionManifest([{ id: 'a', name: 'A', ninjaIcon: 'htt
 assert.equal(manifest.length, 2)
 assert.equal(manifest[0].sourceType, 'user-sample')
 assert.equal(manifest[1].sourceType, 'poe.ninja-cdn')
-assert.equal(manifest[1].requiresVariantReview, true)
+assert.equal(manifest[1].tier, 2)
+assert.equal(manifest[1].requiresVariantReview, undefined)
 const syntheticProfile = new Float32Array(250)
 for (let i = 0; i < 13; i++) syntheticProfile[20 + i * 15] = 20
 const detectedLines = detectAxisGridLines(syntheticProfile, 13, 15, 15)
@@ -79,7 +80,7 @@ const iconData = (w,h,mutate=false) => {
 const cleanDescriptor=describeIcon(iconData(64,64))
 const overlayDescriptor=describeIcon(iconData(64,64,true))
 const descriptorSimilarity=cleanDescriptor.reduce((sum,value,index)=>sum+value*overlayDescriptor[index],0)
-assert.ok(descriptorSimilarity>.99, 'stack/tier corner overlays should not change the masked icon descriptor')
+assert.ok(descriptorSimilarity>.99, 'stack/tier corner overlays should not change the base-artwork descriptor')
 assert.equal(cleanDescriptor.length, overlayDescriptor.length)
 
 console.log('core tests passed')
