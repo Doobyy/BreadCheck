@@ -156,7 +156,7 @@ export async function recognizeStash({image,items,samples,onProgress}={}) {
   // were compared against the entire library, including empty slots.
   const occupiedCells=grid.cells.flatMap((cell,cellIndex)=>cellHasContent(imageData,cell)?[{...cell,cellIndex}]:[])
   onProgress?.(`Matching ${occupiedCells.length} occupied cells against the Library…`)
-  const result=await runMatcher({type:'detect',imageData,manifest,cells:occupiedCells,settings:{cdnThreshold:.90,minMargin:.12,minCandidateScore:.80}})
+  const result=await runMatcher({type:'detect',imageData,manifest,cells:occupiedCells,settings:{cdnThreshold:.68,minMargin:.08,minCandidateScore:.42}})
   const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
   return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
 }
