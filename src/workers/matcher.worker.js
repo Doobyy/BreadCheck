@@ -114,7 +114,7 @@ async function prepareTemplates(manifest,cells=[]){
   return usable
 }
 function matchCell(data,width,height,cell,index,groups,threshold,margin,settingsCandidateFloor=.42){
-  const ranked=[]
+  const bestByItem=new Map()
   const maxDx=Math.max(1,Math.round(cell.w*.055)),maxDy=Math.max(1,Math.round(cell.h*.055))
   const offsets=[[0,0],[-maxDx,0],[maxDx,0],[0,-maxDy],[0,maxDy]]
   const patch={data,width,height}
@@ -133,10 +133,11 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
     for(const template of templates){
       let score=-1
       for(const vector of patches){const candidate=correlation(template.vector,vector);if(candidate>score)score=candidate}
-      ranked.push({item:template.item,score})
+      const itemId=template.item.itemId||template.item.id,previous=bestByItem.get(itemId)
+      if(!previous||score>previous.score)bestByItem.set(itemId,{item:template.item,score})
     }
   }
-  ranked.sort((a,b)=>b.score-a.score)
+  const ranked=[...bestByItem.values()].sort((a,b)=>b.score-a.score)
   const best=ranked[0],second=ranked[1]?.score||0
   if(!best||best.score<settingsCandidateFloor)return null
   const gate=gateCandidate(best.score,second,margin,threshold)
