@@ -25,64 +25,55 @@ export const POE2_MARKET_CATEGORIES = [
   { type: 'PrecursorTablets', label: 'Precursor Tablets', kind: 'stash' }
 ]
 
-const MARKET_CACHE_HOURS = 1
+export const MARKET_WORKER_URL = import.meta.env.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'
 
-const MARKET_DATA_URL = `${import.meta.env?.BASE_URL || '/'}market-data.json`
-
-export function normalizeMarketEntries(payload = {}) {
-  // The overview separates exchange-price lines from currency metadata.
-  // Merge both so items without an active quote are still selectable.
-  const coreItems = Array.isArray(payload?.core?.items) ? payload.core.items : []
-  const lines = Array.isArray(payload?.lines) ? payload.lines : []
-  const lineById = new Map(lines.map(line => [String(line.id), line]))
-  const coreById = new Map(coreItems.map(item => [String(item.id), item]))
-  const ids = new Set([...coreById.keys(), ...lineById.keys()])
-  return [...ids].map(id => {
-    const core = coreById.get(id) || {}
-    const line = lineById.get(id) || {}
-    const name = line.name || core.name || line.baseType || line.detailsId || String(id)
-    const price = Number(line.primaryValue ?? 0)
-    return {
-      id: String(line.itemId ?? line.id ?? core.id ?? id),
-      name,
-      variant: line.variant || core.variant || '',
-      baseType: line.baseType || core.baseType || name,
-      detailsId: line.detailsId || core.detailsId || '',
-      category: line.category || core.category || 'Currency',
-      icon: line.icon || core.icon || '',
-      primaryValue: price > 0 ? price : null,
-      listingCount: line.listingCount ?? null,
-      priced: Number.isFinite(price) && price > 0,
-      label: [name, line.variant || core.variant, line.baseType && line.baseType !== name ? line.baseType : ''].filter(Boolean).join(' · ')
-    }
-  }).filter(item => item.name).sort((a, b) => a.label.localeCompare(b.label))
+async function workerJson(path, fetcher = fetch) {
+  const response = await fetcher(`${MARKET_WORKER_URL}${path}`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+  if (!response.ok) {
+    let message = `Market Worker request failed (${response.status})`
+    try { const body = await response.json(); if (body?.message) message = body.message } catch {}
+    throw Error(message)
+  }
+  const payload = await response.json()
+  if (payload?.ok === false) throw Error(payload.message || payload.error || 'Market Worker request failed')
+  return payload
 }
 
-export async function loadPoeNinjaCategory({ league, type, fetcher = fetch, force = false } = {}) {
+export async function loadLeagues(fetcher = fetch) {
+  const payload = await workerJson('/api/leagues', fetcher)
+  return Array.isArray(payload.data) ? payload.data : []
+}
+
+export async function loadPoeNinjaCategory({ league, type, fetcher = fetch } = {}) {
   if (!league || !type) throw Error('A PoE2 league and market category are required')
   if (!POE2_MARKET_CATEGORIES.some(category => category.type === type)) throw Error(`Unsupported PoE Ninja category: ${type}`)
-  const cacheKey = `breadcheck-ninja-market:${league}:${type}`
-  if (!force) {
-    try {
-      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
-      if (cached?.updatedAt && Date.now() - new Date(cached.updatedAt).getTime() < MARKET_CACHE_HOURS * 3600000 && Array.isArray(cached.items)) return cached.items
-    } catch {}
-  }
+  const payload = await workerJson(`/api/market?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`, fetcher)
+  if (!Array.isArray(payload.items)) throw Error(`Worker returned an invalid ${type} catalogue`)
+  return payload.items.map(item => ({
+    ...item,
+    label: [item.name, item.variant, item.baseType && item.baseType !== item.name ? item.baseType : ''].filter(Boolean).join(' · ')
+  })).sort((a, b) => a.label.localeCompare(b.label))
+}
 
-  // GitHub Pages is static hosting: read the hourly server-fetched catalogue from the same origin.
-  const response = await fetcher(MARKET_DATA_URL, { cache: 'no-cache' })
-  if (!response.ok) throw Error(`Market catalogue unavailable (${response.status}). Reload BreadCheck or try again shortly.`)
-  const catalogue = await response.json()
-  const items = catalogue?.leagues?.[league]?.[type]
-  if (!Array.isArray(items)) {
-    const available = Object.keys(catalogue?.leagues || {})
-    throw Error(available.length
-      ? `No ${type} catalogue found for ${league}. Available league: ${available.join(', ')}.`
-      : 'The market catalogue is empty. The scheduled market-data refresh may have failed.')
+export async function loadWorkerCatalog(league, fetcher = fetch) {
+  if (!league) throw Error('Select a PoE2 league first')
+  const payload = await workerJson(`/api/catalog?league=${encodeURIComponent(league)}`, fetcher)
+  const categories = payload.categories || {}
+  const items = {}
+  for (const [type, category] of Object.entries(categories)) {
+    for (const item of category.items || []) {
+      const key = String(item.id || item.name)
+      items[key] = {
+        ...item,
+        category: type,
+        divineValue: Number.isFinite(Number(item.primaryValue)) && Number(item.primaryValue) > 0 ? Number(item.primaryValue) : null,
+        priced: Boolean(item.priced && Number(item.primaryValue) > 0)
+      }
+    }
   }
-  if (items.length === 0) throw Error(`No current market entries were returned for ${type} in ${league}. Try another category later.`)
-  try { localStorage.setItem(cacheKey, JSON.stringify({ updatedAt: catalogue.generatedAt || new Date().toISOString(), items })) } catch {}
-  return items
+  const stale = Object.values(payload.meta || {}).some(meta => meta?.stale)
+  const updatedAt = Object.values(payload.meta || {}).map(meta => meta?.updatedAt).filter(Boolean).sort().at(-1) || payload.generatedAt || null
+  return { league, items, categories, meta: payload.meta || {}, updatedAt, stale, primaryCurrency: 'divine', divineRate: 1, source: 'cloudflare-worker' }
 }
 
 const FALLBACK = { league: 'Standard', updatedAt: null, primaryCurrency: 'divine', items: {} }
