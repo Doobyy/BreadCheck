@@ -143,7 +143,10 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
   const gate=gateCandidate(best.score,second,margin,threshold)
   const sameVariantGroup=ranked.some((candidate,i)=>i>0&&best.item.romanNumeralGroup&&candidate.item.romanNumeralGroup===best.item.romanNumeralGroup)
   const requiresReview=Boolean(best.item.requiresVariantReview||sameVariantGroup)
-  return {itemId:best.item.itemId||best.item.id,name:best.item.name||best.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:gate.accepted&&!requiresReview?'accepted':'review',sourceType:best.item.sourceType||'library-native-scale',romanNumeralGroup:best.item.romanNumeralGroup||null,requiresVariantReview:requiresReview}
+  // Never publish an unverified candidate as an identified stash item.
+  // A rejected guess is more harmful than an unrecognized cell in a valuation tool.
+  if(!gate.accepted||requiresReview)return null
+  return {itemId:best.item.itemId||best.item.id,name:best.item.name||best.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:'accepted',sourceType:best.item.sourceType||'library-native-scale',romanNumeralGroup:best.item.romanNumeralGroup||null,requiresVariantReview:false}
 }
 async function detect(imageData,manifest=[],cells=[],settings={}){
   const {width,height,data}=imageData
