@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates } from '../src/workers/matcher.worker.js'
+import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines } from '../src/services/scanner.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
@@ -57,5 +57,27 @@ const marketEntries = await loadPoeNinjaCategory({
 })
 assert.equal(marketEntries[0].name, 'Greater Exalted Orb')
 assert.equal(marketEntries[0].id, 'greater-exalted-orb')
+
+
+const iconData = (w,h,mutate=false) => {
+  const data = new Uint8ClampedArray(w*h*4)
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4, face=((x-w/2)**2+(y-h/2)**2)<(Math.min(w,h)*.34)**2
+    const ridge=((x+y)%13)<4
+    const value=face?(ridge?225:105):24
+    data[i]=value;data[i+1]=value;data[i+2]=value;data[i+3]=255
+  }
+  if(mutate){
+    // Alter only the two masked overlay corners.
+    for(let y=0;y<h*.25;y++)for(let x=0;x<w*.25;x++){const i=(y*w+x)*4;data[i]=255;data[i+1]=0;data[i+2]=0}
+    for(let y=h*.75;y<h;y++)for(let x=w*.75;x<w;x++){const i=(y*w+x)*4;data[i]=0;data[i+1]=255;data[i+2]=0}
+  }
+  return {width:w,height:h,data}
+}
+const cleanDescriptor=describeIcon(iconData(64,64))
+const overlayDescriptor=describeIcon(iconData(64,64,true))
+const descriptorSimilarity=cleanDescriptor.reduce((sum,value,index)=>sum+value*overlayDescriptor[index],0)
+assert.ok(descriptorSimilarity>.99, 'stack/tier corner overlays should not change the masked icon descriptor')
+assert.equal(cleanDescriptor.length, overlayDescriptor.length)
 
 console.log('core tests passed')
