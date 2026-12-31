@@ -25,8 +25,12 @@ From this directory, run `npx wrangler deploy`. Deploying this configuration rem
 
 - `GET /` or `GET /api/health` — service status and supported categories.
 - `GET /api/leagues` — current league list from PoE Ninja.
-- `GET /api/market?league=Conquerors%20of%20Wraeclast&type=Currency` — one normalized category.
-- `GET /api/catalog?league=Conquerors%20of%20Wraeclast` — all supported categories.
+- `GET /api/market?league=Conquerors%20of%20Wraeclast&type=Currency` — one exchange category.
+- `GET /api/market?league=Conquerors%20of%20Wraeclast&type=UniqueTablets` — one stash-based unique equipment or Atlas tablet category.
+- Exchange categories use PoE Ninja's `/exchange/current/overview`; equipment and tablet categories use `/stash/current/item/overview`.
+- Stash categories: `UniqueWeapons`, `UniqueArmours`, `UniqueAccessories`, `UniqueFlasks`, `UniqueCharms`, `UniqueJewels`, `UniqueSanctumRelics`, `UniqueTablets`, and `PrecursorTablets`.
+- The full library categorization list groups categories into General, Equipment, and Atlas. The market catalog endpoint remains exchange-only so equipment does not get mixed into the main currency valuation catalog.
+- `GET /api/catalog?league=Conquerors%20of%20Wraeclast` — all exchange categories for the main valuation catalog.
 - `GET /api/catalog?league=Standard&types=Currency,Fragments,Essences` — selected categories.
 - `GET /api/diagnostics?league=Conquerors%20of%20Wraeclast` — counts and Orb of Augmentation presence.
 
