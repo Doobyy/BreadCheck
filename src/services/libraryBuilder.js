@@ -1,0 +1,170 @@
+import { detectStashGrid } from './scanner'
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
+const luminance = (data, width, x, y) => {
+  const i = (y * width + x) * 4
+  return .299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]
+}
+function regionVariance(image, rect) {
+  const { data, width, height } = image
+  const left = clamp(Math.floor(rect.x + rect.w * .18), 0, width - 1)
+  const right = clamp(Math.ceil(rect.x + rect.w * .82), 1, width)
+  const top = clamp(Math.floor(rect.y + rect.h * .18), 0, height - 1)
+  const bottom = clamp(Math.ceil(rect.y + rect.h * .82), 1, height)
+  let sum = 0, sumSq = 0, saturation = 0, count = 0
+  for (let y = top; y < bottom; y += 3) for (let x = left; x < right; x += 3) {
+    const i = (y * width + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2]
+    const l = .299 * r + .587 * g + .114 * b
+    sum += l; sumSq += l * l; saturation += Math.max(r, g, b) - Math.min(r, g, b); count++
+  }
+  if (!count) return 0
+  const mean = sum / count
+  return Math.max(0, sumSq / count - mean * mean) + saturation / count * 2
+}
+function hasArtwork(image, rect) { return regionVariance(image, rect) > 22 }
+function seamStrength(image, a, b, axis) {
+  const { data, width, height } = image
+  const vertical = axis === 'vertical'
+  const line = vertical ? (a.x + a.w + b.x) / 2 : (a.y + a.h + b.y) / 2
+  const start = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
+  const end = vertical ? Math.min(a.y + a.h, b.y + b.h) : Math.min(a.x + a.w, b.x + b.w)
+  let total = 0, count = 0
+  for (let p = start + (end - start) * .22; p < start + (end - start) * .78; p += 3) {
+    const x = vertical ? Math.round(line) : Math.round(p)
+    const y = vertical ? Math.round(p) : Math.round(line)
+    if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) continue
+    total += Math.abs(luminance(data, width, x - (vertical ? 1 : 0), y - (vertical ? 0 : 1)) - luminance(data, width, x + (vertical ? 1 : 0), y + (vertical ? 0 : 1)))
+    count++
+  }
+  return count ? total / count : 255
+}
+function mergeOccupiedCells(image, grid) {
+  const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
+  const remaining = new Set(occupied.map(cell => `${cell.row}:${cell.col}`))
+  const byKey = new Map(occupied.map(cell => [`${cell.row}:${cell.col}`, cell]))
+  const groups = []
+  while (remaining.size) {
+    const firstKey = remaining.values().next().value
+    remaining.delete(firstKey)
+    const queue = [byKey.get(firstKey)], group = []
+    while (queue.length) {
+      const cell = queue.shift()
+      group.push(cell)
+      for (const [dr, dc, axis] of [[-1, 0, 'horizontal'], [1, 0, 'horizontal'], [0, -1, 'vertical'], [0, 1, 'vertical']]) {
+        const key = `${cell.row + dr}:${cell.col + dc}`
+        if (!remaining.has(key)) continue
+        const next = byKey.get(key)
+        // Adjacent occupied cells are merged only when the internal cell seam
+        // is visually absent/obscured, as it is beneath a multi-cell item.
+        if (seamStrength(image, cell, next, axis) < 23) {
+          remaining.delete(key); queue.push(next)
+        }
+      }
+    }
+    const x = Math.min(...group.map(c => c.x)), y = Math.min(...group.map(c => c.y))
+    const right = Math.max(...group.map(c => c.x + c.w)), bottom = Math.max(...group.map(c => c.y + c.h))
+    groups.push({ x, y, w: right - x, h: bottom - y, footprint: { cols: Math.round((right - x) / grid.pitch), rows: Math.round((bottom - y) / grid.pitch) }, source: 'stash-grid', confidence: .85 })
+  }
+  return groups
+}
+export function detectStandardStashContainers(image) {
+  const grid = detectStashGrid(image)
+  const containers = mergeOccupiedCells(image, grid)
+  return { containers, layout: { type: 'stash-grid', rows: 5, columns: 12, pitch: grid.x.pitch || grid.cells[0]?.w, confidenceX: grid.confidenceX, confidenceY: grid.confidenceY, xLines: grid.xLines, yLines: grid.yLines } }
+}
+function edgeMean(image, x1, y1, x2, y2, horizontal) {
+  const { data, width, height } = image
+  let total = 0, count = 0
+  const length = horizontal ? x2 - x1 : y2 - y1
+  for (let p = 0; p < length; p += 3) {
+    const x = horizontal ? x1 + p : x1
+    const y = horizontal ? y1 : y1 + p
+    if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) continue
+    const delta = horizontal
+      ? Math.abs(luminance(data, width, x, y - 1) - luminance(data, width, x, y + 1))
+      : Math.abs(luminance(data, width, x - 1, y) - luminance(data, width, x + 1, y))
+    total += delta; count++
+  }
+  return count ? total / count : 0
+}
+function intersectionOverUnion(a, b) {
+  const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+  const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+  return x * y / Math.max(1, a.w * a.h + b.w * b.h - x * y)
+}
+export function detectBorderedContainers(image) {
+  const { width, height } = image
+  const candidates = []
+  // Search independently of a fixed stash grid. Candidate frames may be
+  // 1x1, 1x2, 2x1, 2x2 or larger; dimensions are only a scale prior.
+  const sizes = [36, 40, 43, 46, 78, 83, 86, 90, 125, 129, 172]
+  for (const w of sizes) for (const h of sizes) {
+    if (w > width || h > height || w / h < .42 || w / h > 2.4) continue
+    const step = Math.max(3, Math.round(Math.min(w, h) / 14))
+    for (let y = 0; y <= height - h; y += step) for (let x = 0; x <= width - w; x += step) {
+      const top = edgeMean(image, x, y, x + w, y, true)
+      const bottom = edgeMean(image, x, y + h - 1, x + w, y + h - 1, true)
+      const left = edgeMean(image, x, y, x, y + h, false)
+      const right = edgeMean(image, x + w - 1, y, x + w - 1, y + h, false)
+      const border = (top + bottom + left + right) / 4
+      if (border < 17) continue
+      const rect = { x, y, w, h }
+      const artwork = regionVariance(image, rect)
+      if (artwork < 18) continue
+      candidates.push({ ...rect, score: border * .7 + Math.min(artwork, 90) * .3, source: 'border-detection', confidence: Math.min(.99, border / 55) })
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score)
+  const kept = []
+  for (const candidate of candidates) {
+    if (kept.some(existing => intersectionOverUnion(existing, candidate) > .48)) continue
+    kept.push(candidate)
+    if (kept.length >= 500) break
+  }
+  return kept.sort((a, b) => a.y - b.y || a.x - b.x).map(({ score, ...rect }) => rect)
+}
+export async function detectLibraryContainers(source, mode = 'stash') {
+  const image = await readImageData(source)
+  if (mode === 'stash') {
+    const result = detectStandardStashContainers(image)
+    return { ...result, imageWidth: image.width, imageHeight: image.height }
+  }
+  const containers = detectBorderedContainers(image)
+  return { containers, layout: { type: 'border-detection', confidence: null }, imageWidth: image.width, imageHeight: image.height }
+}
+export async function readImageData(source) {
+  const image = await loadImage(source)
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth; canvas.height = image.naturalHeight
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.drawImage(image, 0, 0)
+  return context.getImageData(0, 0, canvas.width, canvas.height)
+}
+function loadImage(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('Screenshot could not be decoded.'))
+    image.src = source
+  })
+}
+export async function makeRecognitionCrop(source, bounds) {
+  const image = await loadImage(source)
+  const scaleX = bounds.w / 43, scaleY = bounds.h / 43
+  // Content inset: 3px left/right, 3px top/bottom, plus 11px stack-count
+  // exclusion at the top. Add transparent padding back to the output so the
+  // recognition artwork remains aligned to a common 40x29 (per 43px) canvas.
+  const contentX = bounds.x + 3 * scaleX
+  const contentY = bounds.y + 14 * scaleY
+  const contentW = Math.max(1, bounds.w - 6 * scaleX)
+  const contentH = Math.max(1, bounds.h - 17 * scaleY)
+  const outputW = Math.max(1, Math.round(bounds.w - 3 * scaleX))
+  const outputH = Math.max(1, Math.round(bounds.h - 14 * scaleY))
+  const canvas = document.createElement('canvas')
+  canvas.width = outputW; canvas.height = outputH
+  const context = canvas.getContext('2d')
+  context.drawImage(image, contentX, contentY, contentW, contentH, 1 * scaleX, 0, contentW, contentH)
+  // Transparent 3px bottom padding restores the 29px template height while
+  // keeping the actual source crop 3px clear of the cell's bottom border.
+  return canvas.toDataURL('image/png')
+}
