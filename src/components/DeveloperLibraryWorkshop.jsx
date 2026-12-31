@@ -49,7 +49,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         const fingerprint = await fingerprintImage(crop)
         const priorIgnore = ignoredRecords
           .map(record => ({ record, distance: fingerprintDistance(fingerprint, record.fingerprint) }))
-          .filter(match => match.distance <= 5)
+          .filter(match => match.distance <= 3)
           .sort((a, b) => a.distance - b.distance)[0]
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
