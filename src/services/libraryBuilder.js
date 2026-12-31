@@ -117,7 +117,7 @@ export function detectBorderedContainers(image) {
       const rect = { x, y, w, h }
       const artwork = regionVariance(image, rect)
       if (artwork < 18) continue
-      candidates.push({ ...rect, score: border * .7 + Math.min(artwork, 90) * .3, source: 'border-detection', confidence: Math.min(.99, border / 55) })
+      candidates.push({ ...rect, footprint: { cols: Math.max(1, Math.round(w / 43)), rows: Math.max(1, Math.round(h / 43)) }, score: border * .7 + Math.min(artwork, 90) * .3, source: 'border-detection', confidence: Math.min(.99, border / 55) })
     }
   }
   candidates.sort((a, b) => b.score - a.score)
@@ -161,7 +161,8 @@ function loadImage(source) {
 }
 export async function makeRecognitionCrop(source, bounds) {
   const image = await loadImage(source)
-  const scaleX = bounds.w / 43, scaleY = bounds.h / 43
+  const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
+  const scaleX = bounds.w / (43 * cols), scaleY = bounds.h / (43 * rows)
   // Content inset: 3px left/right, 3px top/bottom, plus 11px stack-count
   // exclusion at the top. Add transparent padding back to the output so the
   // recognition artwork remains aligned to a common 40x29 (per 43px) canvas.
@@ -169,8 +170,8 @@ export async function makeRecognitionCrop(source, bounds) {
   const contentY = bounds.y + 14 * scaleY
   const contentW = Math.max(1, bounds.w - 6 * scaleX)
   const contentH = Math.max(1, bounds.h - 17 * scaleY)
-  const outputW = Math.max(1, Math.round(bounds.w - 3 * scaleX))
-  const outputH = Math.max(1, Math.round(bounds.h - 14 * scaleY))
+  const outputW = 40 * cols
+  const outputH = 29 * rows
   const canvas = document.createElement('canvas')
   canvas.width = outputW; canvas.height = outputH
   const context = canvas.getContext('2d')
