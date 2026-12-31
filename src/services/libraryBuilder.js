@@ -85,9 +85,10 @@ function mergeOccupiedCells(image, grid) {
         const key = `${cell.row + dr}:${cell.col + dc}`
         if (!remaining.has(key)) continue
         const next = byKey.get(key)
-        // Adjacent occupied cells are merged only when the internal cell seam
-        // is visually absent/obscured, as it is beneath a multi-cell item.
-        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .84) {
+        // Keep the threshold high enough to reject ordinary adjacent icons,
+        // but allow genuine graphics whose transparent padding leaves part
+        // of the internal seam visible (notably 2x2 equipment artwork).
+        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .65) {
           remaining.delete(key); queue.push(next)
         }
       }
