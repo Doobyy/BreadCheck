@@ -30,14 +30,15 @@ const separateItems = makeCalibratedStash()
 paintCell(separateItems, 0, x => 40 + x * 5)
 paintCell(separateItems, 1, x => 40 + x * 5)
 const separateDetections = detectStandardStashContainers(separateItems).containers
-assert.equal(separateDetections.length, 2, 'adjacent separate icons must not be merged into a false 2x1 item')
+assert.equal(separateDetections.length, 2, 'visually identical adjacent icons with a visible divider must remain separate 1x1 items')
 assert.ok(separateDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
+assert.ok(separateDetections.every(item => item.mergeEvidence === 'single-cell'), 'artwork similarity must never create merge evidence')
 const threeAdjacentItems = makeCalibratedStash()
 paintCell(threeAdjacentItems, 0, x => 40 + x * 5)
 paintCell(threeAdjacentItems, 1, x => 210 - x * 4)
 paintCell(threeAdjacentItems, 2, x => 55 + x * 3)
 const threeAdjacentDetections = detectStandardStashContainers(threeAdjacentItems).containers
-assert.equal(threeAdjacentDetections.length, 3, 'three neighbouring 1x1 icons must not become one false 3x1 item')
+assert.equal(threeAdjacentDetections.length, 3, 'three neighbouring icons with visible dividers must remain three 1x1 items')
 assert.ok(threeAdjacentDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
 const redGlowItems = makeCalibratedStash()
 paintCell(redGlowItems, 0, x => 40 + x * 5)
@@ -58,6 +59,7 @@ for (let y = 10; y < 33; y++) for (let globalX = 5; globalX < 82; globalX++) {
 const spanningDetections = detectStandardStashContainers(spanningItem).containers
 assert.equal(spanningDetections.length, 1, 'continuous artwork crossing a cell seam should remain one item')
 assert.equal(spanningDetections[0].footprint.cols, 2)
+assert.equal(spanningDetections[0].mergeEvidence, 'stash-divider-occlusion')
 const spanningBoots = makeCalibratedStash()
 for (let y = 5; y < 82; y++) for (let x = 5; x < 82; x++) {
   // A single continuous 2x2 equipment graphic crosses both internal seams.
