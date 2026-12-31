@@ -60,8 +60,11 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
       .filter(value => value !== null)
     if (!references.length) continue
     const i = (seamY * width + seamX) * 4
-    const actual = .299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]
-    if (Math.abs(actual - median(references)) > 26) covered++
+    const r = data[i], g = data[i + 1], b = data[i + 2]
+    const actual = .299 * r + .587 * g + .114 * b
+    // Red UI glows can cover stash borders; do not treat them as item art.
+    const redGlow = r > 105 && r > g * 1.35 && r > b * 1.35 && (r - Math.max(g, b)) > 45
+    if (!redGlow && Math.abs(actual - median(references)) > 26) covered++
     count++
   }
   return count ? covered / count : 0
