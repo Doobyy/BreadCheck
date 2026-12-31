@@ -39,38 +39,43 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
   const linePositions = vertical
     ? Array.from({ length: maxCol }, (_, col) => grid.cells.find(cell => cell.row === 0 && cell.col === col).x + grid.cells.find(cell => cell.row === 0 && cell.col === col).w)
     : Array.from({ length: maxRow }, (_, row) => grid.cells.find(cell => cell.col === 0 && cell.row === row).y + grid.cells.find(cell => cell.col === 0 && cell.row === row).h)
-  let covered = 0, count = 0
-  // A true multi-cell graphic paints over the grid separator where its
-  // artwork crosses it. Transparent padding leaves the separator visible.
-  // Estimate the normal separator colour from the other grid lines at the
-  // same scan position, so this works with both light and dark UI themes.
+  let covered = 0, count = 0, run = 0, longestRun = 0
+  // A real multi-cell icon should obscure a coherent stretch of the shared
+  // separator, not merely produce scattered bright pixels like text/scrolls.
   for (let p = start + (end - start) * .12; p < start + (end - start) * .88; p += 1) {
     const along = Math.round(p)
-    // Always inspect the shared internal edge, regardless of which
-    // cell the flood-fill visited first. Using a.x + a.w / a.y + a.h
-    // alone incorrectly samples an outer edge when visiting left/up.
+    // The shared separator is the smaller of the two adjacent cell edges;
+    // this remains correct when flood-fill visits a left/up neighbour.
     const seamX = vertical ? Math.min(a.x + a.w, b.x + b.w) : along
     const seamY = vertical ? along : Math.min(a.y + a.h, b.y + b.h)
     if (seamX < 0 || seamY < 0 || seamX >= width || seamY >= height) continue
-    const references = linePositions
-      .map(pos => {
-        const x = vertical ? pos : along
-        const y = vertical ? along : pos
-        if (x < 0 || y < 0 || x >= width || y >= height) return null
-        const i = (y * width + x) * 4
-        return .299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]
-      })
-      .filter(value => value !== null)
+    const references = linePositions.map(pos => {
+      const x = vertical ? pos : along
+      const y = vertical ? along : pos
+      if (x < 0 || y < 0 || x >= width || y >= height) return null
+      const i = (y * width + x) * 4
+      return [data[i], data[i + 1], data[i + 2]]
+    }).filter(Boolean)
     if (!references.length) continue
     const i = (seamY * width + seamX) * 4
-    const r = data[i], g = data[i + 1], b = data[i + 2]
-    const actual = .299 * r + .587 * g + .114 * b
-    // Red UI glows can cover stash borders; do not treat them as item art.
-    const redGlow = r > 105 && r > g * 1.35 && r > b * 1.35 && (r - Math.max(g, b)) > 45
-    if (!redGlow && Math.abs(actual - median(references)) > 26) covered++
+    const red = data[i], green = data[i + 1], blue = data[i + 2]
+    const baseline = [0, 1, 2].map(channel => median(references.map(rgb => rgb[channel])))
+    const rgbDistance = Math.hypot(red - baseline[0], green - baseline[1], blue - baseline[2])
+    const redGlow = red > 105 && red > green * 1.35 && red > blue * 1.35 && (red - Math.max(green, blue)) > 45
+    const isCovered = !redGlow && rgbDistance > 48
+    if (isCovered) {
+      covered++
+      run++
+      longestRun = Math.max(longestRun, run)
+    } else run = 0
     count++
   }
-  return count ? covered / count : 0
+  if (!count) return 0
+  const coverage = covered / count
+  // Require both meaningful total coverage and a continuous run. This
+  // distinguishes a single icon whose artwork bridges a seam from text or
+  // isolated highlights on otherwise separate neighbouring currency icons.
+  return coverage >= .55 && longestRun >= 8 ? coverage : 0
 }
 function mergeOccupiedCells(image, grid) {
   const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
