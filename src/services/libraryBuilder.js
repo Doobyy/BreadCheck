@@ -34,9 +34,11 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
   const vertical = axis === 'vertical'
   const start = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
   const end = vertical ? Math.min(a.y + a.h, b.y + b.h) : Math.min(a.x + a.w, b.x + b.w)
+  const maxCol = Math.max(...grid.cells.map(cell => cell.col))
+  const maxRow = Math.max(...grid.cells.map(cell => cell.row))
   const linePositions = vertical
-    ? Array.from({ length: 11 }, (_, i) => 43 + i * 44)
-    : Array.from({ length: 4 }, (_, i) => 43 + i * 44)
+    ? Array.from({ length: maxCol }, (_, col) => grid.cells.find(cell => cell.row === 0 && cell.col === col).x + grid.cells.find(cell => cell.row === 0 && cell.col === col).w)
+    : Array.from({ length: maxRow }, (_, row) => grid.cells.find(cell => cell.col === 0 && cell.row === row).y + grid.cells.find(cell => cell.col === 0 && cell.row === row).h)
   let covered = 0, count = 0
   // A true multi-cell graphic paints over the grid separator where its
   // artwork crosses it. Transparent padding leaves the separator visible.
