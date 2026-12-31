@@ -70,7 +70,7 @@ function mergeOccupiedCells(image, grid) {
 export function detectStandardStashContainers(image) {
   const grid = detectStashGrid(image, { minPitch: 24, maxPitch: 120 })
   const containers = mergeOccupiedCells(image, grid)
-  return { containers, layout: { type: 'stash-grid', rows: 5, columns: 12, pitch: grid.x.pitch || grid.cells[0]?.w, confidenceX: grid.confidenceX, confidenceY: grid.confidenceY, xLines: grid.xLines, yLines: grid.yLines } }
+  return { containers, layout: { type: 'stash-grid', rows: 5, columns: 12, pitch: grid.cells[0]?.w || ((grid.xLines.at(-1) - grid.xLines[0]) / 12), confidenceX: grid.confidenceX, confidenceY: grid.confidenceY, xLines: grid.xLines, yLines: grid.yLines } }
 }
 function edgeMean(image, x1, y1, x2, y2, horizontal) {
   const { data, width, height } = image
