@@ -97,10 +97,16 @@ export function detectBorderedContainers(image) {
   const candidates = []
   // Search independently of a fixed stash grid. Candidate frames may be
   // 1x1, 1x2, 2x1, 2x2 or larger; dimensions are only a scale prior.
-  const sizes = [40, 43, 46, 82, 86, 90, 125, 129, 133]
-  for (const w of sizes) for (const h of sizes) {
+  const base = [40, 43, 46]
+  const dimensions = [[1, 1], [1, 2], [2, 1], [2, 2], [1, 3], [3, 1], [2, 3], [3, 2]]
+    .flatMap(([cols, rows]) => base.flatMap(cellW => base.map(cellH => [Math.round(cellW * cols), Math.round(cellH * rows)])))
+  const seenDimensions = new Set()
+  for (const [w, h] of dimensions) {
+    const dimensionKey = `${w}x${h}`
+    if (seenDimensions.has(dimensionKey)) continue
+    seenDimensions.add(dimensionKey)
     if (w > width || h > height || w / h < .42 || w / h > 2.4) continue
-    const step = Math.max(5, Math.round(Math.min(w, h) / 9))
+    const step = Math.max(6, Math.round(Math.min(w, h) / 8))
     for (let y = 0; y <= height - h; y += step) for (let x = 0; x <= width - w; x += step) {
       const top = edgeMean(image, x, y, x + w, y, true)
       const bottom = edgeMean(image, x, y + h - 1, x + w, y + h - 1, true)
@@ -140,13 +146,17 @@ export async function readImageData(source) {
   context.drawImage(image, 0, 0)
   return context.getImageData(0, 0, canvas.width, canvas.height)
 }
+const imagePromises = new Map()
 function loadImage(source) {
-  return new Promise((resolve, reject) => {
+  if (imagePromises.has(source)) return imagePromises.get(source)
+  const pending = new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('Screenshot could not be decoded.'))
+    image.onerror = () => { imagePromises.delete(source); reject(new Error('Screenshot could not be decoded.')) }
     image.src = source
   })
+  imagePromises.set(source, pending)
+  return pending
 }
 export async function makeRecognitionCrop(source, bounds) {
   const image = await loadImage(source)
