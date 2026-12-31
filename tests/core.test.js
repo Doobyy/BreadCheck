@@ -32,6 +32,15 @@ paintCell(separateItems, 1, x => 40 + x * 5)
 const separateDetections = detectStandardStashContainers(separateItems).containers
 assert.equal(separateDetections.length, 2, 'adjacent separate icons must not be merged into a false 2x1 item')
 assert.ok(separateDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
+const redGlowItems = makeCalibratedStash()
+paintCell(redGlowItems, 0, x => 40 + x * 5)
+paintCell(redGlowItems, 1, x => 40 + x * 5)
+for (let y = 0; y < 43; y++) {
+  const i = (y * redGlowItems.width + 43) * 4
+  redGlowItems.data[i] = 255; redGlowItems.data[i + 1] = 25; redGlowItems.data[i + 2] = 20
+}
+const redGlowDetections = detectStandardStashContainers(redGlowItems).containers
+assert.equal(redGlowDetections.length, 2, 'a red UI glow over the grid seam must not merge separate icons')
 const spanningItem = makeCalibratedStash()
 // One continuous graphic crosses the internal separator, while its transparent
 // outer padding leaves the normal stash grid visible around the artwork.
