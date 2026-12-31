@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { getBuilderRecords, saveBuilderRecord, saveBuilderRecords } from '../services/db'
 import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance, getFootprintBounds, resolveExistingLibraryMatch } from '../services/libraryBuilder'
 import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/economy'
+import { readStackQuantity } from '../services/stackQuantity'
 
 const uid = () => crypto.randomUUID()
 const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file) })
@@ -135,6 +136,12 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const next = await Promise.all(sourceContainers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
+        let stackRead = { quantity: null, raw: '', confidence: 0, status: 'none' }
+        try {
+          stackRead = await readStackQuantity(screenshot, bounds)
+        } catch (error) {
+          console.warn('Stack quantity OCR failed', error)
+        }
         // Tablets are saved with the uses-remaining strip trimmed from the right.
         // Compare tablet library samples against the same trimmed source crop,
         // while all other identities continue using the standard crop.
@@ -160,7 +167,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
           footprintStatus: 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
-          crop, fingerprint, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
+          crop, fingerprint, stackQuantity: stackRead.quantity, stackQuantityRaw: stackRead.raw, stackQuantityConfidence: stackRead.confidence, stackQuantityStatus: stackRead.status, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
           ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
           matchedRecordId: priorIdentity?.record.id || null,
@@ -176,7 +183,9 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const autoLinked = next.filter(record => record.classification === 'linked').length
       const autoIgnored = next.filter(record => record.matchedIgnoreId).length
       const suggested = next.filter(record => record.suggestedRecordId && record.classification === 'unclassified').length
-      setNotice(`Found ${result.containers.length} occupied cells and created ${next.length} review crops, including ${next.filter(record => record.bounds.manualGroup).length} manually grouped multi-cell item(s). Unassigned fragments remain independent crops. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
+      const quantityReads = next.filter(record => record.stackQuantityStatus === 'read').length
+      const uncertainQuantityReads = next.filter(record => record.stackQuantityStatus === 'uncertain').length
+      setNotice(`Found ${result.containers.length} occupied cells and created ${next.length} review crops. OCR read ${quantityReads} quantities${uncertainQuantityReads ? ` and flagged ${uncertainQuantityReads} uncertain` : ''}. Including ${next.filter(record => record.bounds.manualGroup).length} manually grouped multi-cell item(s). Unassigned fragments remain independent crops. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -240,7 +249,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     const ready = records.filter(record => !record.absorbedBy && isReviewComplete(record))
     if (!ready.length) { setNotice('Classify a crop and explicitly confirm its footprint before saving. Unconfirmed crops remain in the review queue.'); return }
     const payload = ready.map(record => ({
-      ...record, savedAt: Date.now(),
+      ...record, stackQuantity: record.stackQuantityManual === '' || record.stackQuantityManual == null ? record.stackQuantity : Number(record.stackQuantityManual), savedAt: Date.now(),
       identity: record.classification === 'linked'
         ? record.linkedIdentity
         : record.classification === 'ninja'
@@ -357,6 +366,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className={`dev-crop-card ${needsAttention(record) ? 'needs-attention' : 'is-categorized'}`} key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprintStatus !== 'confirmed' ? 'UNRESOLVED' : record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : `${record.footprint.cols}×${record.footprint.rows}`}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
+          <div className={`dev-quantity-read ${record.stackQuantityStatus || 'none'}`}><span>STACK QTY</span><strong>{record.stackQuantityStatus === 'read' ? record.stackQuantity : record.stackQuantityStatus === 'uncertain' ? `? ${record.stackQuantityRaw}` : 'NO NUMBER READ'}</strong><small>{record.stackQuantityStatus === 'read' ? `${record.stackQuantityConfidence}% OCR confidence` : record.stackQuantityStatus === 'uncertain' ? `${record.stackQuantityConfidence}% · verify manually` : 'No numeric overlay detected'}</small><label>Correct quantity<input type="number" min="1" max="9999" step="1" placeholder="No stack count" value={record.stackQuantityManual ?? ''} onChange={event => patch(record.id, { stackQuantityManual: event.target.value === '' ? '' : Number(event.target.value) })}/></label></div>
           <div className="dev-crop-meta"><small>{record.bounds.row !== undefined ? `GRID CELL ${record.bounds.col + 1},${record.bounds.row + 1} · ` : ''}{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
           
           {record.footprintStatus !== 'confirmed' && <small className="dev-footprint-warning">UNVERIFIED FOOTPRINT · CANNOT ENTER LIBRARY</small>}
