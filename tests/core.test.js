@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier, getTemplatePatchRect } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
-import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds, resolveExistingLibraryMatch } from '../src/services/libraryBuilder.js'
+import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds, resolveExistingLibraryMatch, isTabletLibraryCategory } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 import { MARKET_CATEGORIES, STASH_ITEM_CATEGORIES } from '../workers/poe2-market/worker.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
