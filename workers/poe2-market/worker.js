@@ -1,7 +1,4 @@
 const API_BASE = "https://poe.ninja/poe2/api/economy";
-const CACHE_PREFIX = "breadcheck:poe2:v1";
-const FRESH_MS = 15 * 60 * 1000;
-const MAX_STALE_MS = 6 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 12000;
 const USER_AGENT = "BreadCheck/1.0 (PoE2 market data; https://github.com/Doobyy/BreadCheck)";
 
@@ -43,7 +40,7 @@ export default {
           ok: true,
           service: "breadcheck-poe2-market",
           categories: MARKET_CATEGORIES,
-          cacheConfigured: Boolean(env.MARKET_CACHE),
+          cacheConfigured: false,
           generatedAt: new Date().toISOString()
         });
       }
@@ -73,12 +70,8 @@ export default {
       }
 
       if (url.pathname === "/api/leagues") {
-        const cached = await readCache(env, leagueKey("leagues"));
-        if (cached && Date.now() - cached.cachedAt < FRESH_MS) return json(withMeta(cached.data, cached, "kv"));
         const data = await fetchJson(`${API_BASE}/leagues`);
-        const leagues = normalizeLeagues(data);
-        const record = await writeCache(env, leagueKey("leagues"), leagues);
-        return json(withMeta(leagues, record, "upstream"));
+        return json({ ok: true, data: normalizeLeagues(data), _meta: { source: "upstream", cached: false } });
       }
 
       if (url.pathname === "/api/catalog") {
@@ -139,10 +132,6 @@ export default {
     } catch (error) {
       return json({ ok: false, error: "request_failed", message: String(error.message || error) }, 502);
     }
-  },
-
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil(refreshScheduledMarkets(env));
   }
 };
 
@@ -175,65 +164,12 @@ function categoryKey(league, type) {
   return `${CACHE_PREFIX}:market:${String(league).toLowerCase().replace(/[^a-z0-9-]/g, "-")}:${type}`;
 }
 
-async function getCategory(env, league, type) {
-  const key = categoryKey(league, type);
-  const cached = await readCache(env, key);
-  const age = cached ? Date.now() - cached.cachedAt : Infinity;
-  if (cached && age <= FRESH_MS) {
-    return { data: cached.data, meta: cacheMeta(cached, "kv", false) };
-  }
-
-  try {
-    const endpoint = `${API_BASE}/exchange/current/overview?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`;
-    const payload = await fetchJson(endpoint);
-    const normalized = normalizeOverview(payload);
-    if (!normalized.items.length) throw new Error(`PoE Ninja returned no catalogue items for ${type}`);
-    const record = await writeCache(env, key, normalized);
-    return { data: normalized, meta: cacheMeta(record, "upstream", false) };
-  } catch (error) {
-    if (cached && age <= MAX_STALE_MS) {
-      return { data: cached.data, meta: { ...cacheMeta(cached, "kv-stale", true), refreshError: String(error.message || error) } };
-    }
-    throw new Error(`${type} for ${league}: ${String(error.message || error)}`);
-  }
-}
-
-async function refreshScheduledMarkets(env) {
-  if (!env.MARKET_CACHE) {
-    console.error("MARKET_CACHE KV binding is missing");
-    return;
-  }
-  let leagues = [];
-  try {
-    leagues = normalizeLeagues(await fetchJson(`${API_BASE}/leagues`));
-    await writeCache(env, leagueKey("leagues"), leagues);
-  } catch (error) {
-    console.error("Unable to refresh PoE2 league list", String(error.message || error));
-    const old = await readCache(env, leagueKey("leagues"));
-    leagues = old?.data || [];
-  }
-
-  const current = leagues.find(x => x.current) || leagues[0];
-  const targets = [...new Set([current?.id, "Standard"].filter(Boolean))];
-  for (const league of targets) {
-    // Small batches avoid hammering the upstream API and stay within Worker subrequest limits.
-    for (let i = 0; i < MARKET_CATEGORIES.length; i += 3) {
-      const batch = MARKET_CATEGORIES.slice(i, i + 3);
-      await Promise.all(batch.map(async type => {
-        try {
-          const endpoint = `${API_BASE}/exchange/current/overview?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`;
-          const payload = await fetchJson(endpoint);
-          const data = normalizeOverview(payload);
-          if (!data.items.length) throw new Error("empty catalogue response");
-          await writeCache(env, categoryKey(league, type), data);
-          console.log("Refreshed", league, type, data.items.length);
-        } catch (error) {
-          console.error("Category refresh failed", league, type, String(error.message || error));
-        }
-      }));
-      if (i + 3 < MARKET_CATEGORIES.length) await sleep(300);
-    }
-  }
+async function getCategory(_env, league, type) {
+  const endpoint = `${API_BASE}/exchange/current/overview?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`;
+  const payload = await fetchJson(endpoint);
+  const data = normalizeOverview(payload);
+  if (!data.items.length) throw new Error(`PoE Ninja returned no catalogue items for ${type}`);
+  return { data, meta: { source: "upstream", stale: false, cached: false, updatedAt: new Date().toISOString() } };
 }
 
 async function fetchJson(url) {
@@ -334,29 +270,3 @@ export function normalizeOverview(payload = {}) {
   };
 }
 
-async function readCache(env, key) {
-  if (!env.MARKET_CACHE) return null;
-  try {
-    const raw = await env.MARKET_CACHE.get(key);
-    if (!raw) return null;
-    const value = JSON.parse(raw);
-    return value && value.data && Number.isFinite(value.cachedAt) ? value : null;
-  } catch {
-    return null;
-  }
-}
-async function writeCache(env, key, data) {
-  const record = { data, cachedAt: Date.now(), updatedAt: new Date().toISOString() };
-  if (env.MARKET_CACHE) await env.MARKET_CACHE.put(key, JSON.stringify(record), { expirationTtl: 60 * 60 * 24 * 3 });
-  return record;
-}
-function cacheMeta(record, source, stale) {
-  return {
-    source, stale, updatedAt: record.updatedAt,
-    ageSeconds: Math.max(0, Math.floor((Date.now() - record.cachedAt) / 1000))
-  };
-}
-function withMeta(data, record, source) {
-  return { ok: true, data, _meta: cacheMeta(record, source, false) };
-}
-function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
