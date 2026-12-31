@@ -101,6 +101,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       // Multi-cell identities must wait until the user confirms the candidate footprint.
       const knownRecords = saved.filter(record => record.fingerprint && record.identity)
       let sourceContainers = result.containers
+      let invalidGroups = []
       if (mode === 'stash' && Object.keys(cellGroups).length) {
         const grouped = new Map()
         for (const [key, group] of Object.entries(cellGroups)) {
@@ -109,15 +110,17 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
           if (!grouped.has(group)) grouped.set(group, [])
           grouped.get(group).push({ row, col })
         }
-        const groupedBounds = [], consumed = new Set(), invalidGroups = []
+        const groupedBounds = [], consumed = new Set()
         for (const [group, cells] of grouped) {
           const minRow = Math.min(...cells.map(cell => cell.row)), maxRow = Math.max(...cells.map(cell => cell.row))
           const minCol = Math.min(...cells.map(cell => cell.col)), maxCol = Math.max(...cells.map(cell => cell.col))
           const cols = maxCol - minCol + 1, rows = maxRow - minRow + 1
           const keys = new Set(cells.map(cell => `${cell.row}:${cell.col}`))
           if (keys.size !== cols * rows) { invalidGroups.push(group); continue }
-          const origin = result.containers.find(item => item.row === minRow && item.col === minCol)
-          if (!origin) { invalidGroups.push(group); continue }
+          const origin = result.containers.find(item => item.row === minRow && item.col === minCol) || {
+            row: minRow, col: minCol, x: minCol * 44, y: minRow * 44, w: 43, h: 43,
+            source: 'manual-grid-group', confidence: 1
+          }
           const bounds = getFootprintBounds(origin, cols, rows)
           if (!bounds) { invalidGroups.push(group); continue }
           bounds.manualGroup = group
