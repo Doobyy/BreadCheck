@@ -62,7 +62,7 @@ export function buildRecognitionManifest(items,samples,libraryRecords=[]) {
     const key=identity.itemId||[name,identity.variant||'',identity.category||''].join('|')
     const itemId=item?.id||`curated:${key}`
     if(!name)return []
-    return [{id:`curated:${record.id}`,itemId,name,dataUrl:record.crop,sourceType:'curated-library',variant:item?.variant||identity.variant||'',romanNumeralGroup:item?.romanNumeralGroup||`${identity.category||'curated'}:${identity.baseType||name}`,footprintCols:record.footprint?.cols||1,footprintRows:record.footprint?.rows||1}]
+    return [{id:`curated:${record.id}`,itemId,name,dataUrl:record.crop,sourceType:'curated-library',tabletCrop:['Tablet','UniqueTablets','PrecursorTablets'].includes(identity.category),variant:item?.variant||identity.variant||'',romanNumeralGroup:item?.romanNumeralGroup||`${identity.category||'curated'}:${identity.baseType||name}`,footprintCols:record.footprint?.cols||1,footprintRows:record.footprint?.rows||1}]
   })
   return [...samplesManifest,...curated].concat(items.filter(item=>item.settings?.enabled!==false&&item.ninjaIcon).map(item=>({
     id:`ninja:${item.id}`,itemId:item.id,name:item.name,
