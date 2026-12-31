@@ -99,11 +99,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const result = await detectLibraryContainers(screenshot, mode)
       // Atomic 1x1 crops may only auto-match verified 1x1 library samples.
       // Multi-cell identities must wait until the user confirms the candidate footprint.
-      const knownRecords = saved.filter(record =>
-        record.fingerprint && record.identity &&
-        (record.footprint?.cols ?? record.bounds?.footprint?.cols ?? 1) === 1 &&
-        (record.footprint?.rows ?? record.bounds?.footprint?.rows ?? 1) === 1
-      )
+      const knownRecords = saved.filter(record => record.fingerprint && record.identity)
       let sourceContainers = result.containers
       if (mode === 'stash' && Object.keys(cellGroups).length) {
         const grouped = new Map()
@@ -137,7 +133,9 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const next = await Promise.all(sourceContainers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
+        const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
         const matches = knownRecords
+          .filter(record => (record.footprint?.cols ?? record.bounds?.footprint?.cols ?? 1) === cols && (record.footprint?.rows ?? record.bounds?.footprint?.rows ?? 1) === rows)
           .map(record => ({ record, distance: fingerprintDistance(fingerprint, record.fingerprint) }))
           .sort((a, b) => a.distance - b.distance)
         const bestMatch = matches[0]
