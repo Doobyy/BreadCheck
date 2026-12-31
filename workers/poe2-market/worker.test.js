@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeOverview, normalizeLeagues, MARKET_CATEGORIES } from "./worker.js";
+import { normalizeOverview, normalizeLeagues, MARKET_CATEGORIES, STASH_ITEM_CATEGORIES } from "./worker.js";
 
 test("merges metadata-only currencies with priced lines", () => {
   const result = normalizeOverview({
@@ -59,9 +59,27 @@ test("normalizes league list, preserves IDs, and respects explicit current flag"
   assert.equal(leagues[1].current, false);
 });
 
-test("defines broad exchange categories without unique gear", () => {
+test("keeps exchange and stash-item categories distinct", () => {
   assert.ok(MARKET_CATEGORIES.includes("Currency"));
   assert.ok(MARKET_CATEGORIES.includes("Delirium"));
   assert.ok(MARKET_CATEGORIES.includes("Fragments"));
   assert.equal(MARKET_CATEGORIES.some(x => x.startsWith("Unique")), false);
+  assert.deepEqual(STASH_ITEM_CATEGORIES, [
+    "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks",
+    "UniqueCharms", "UniqueJewels", "UniqueSanctumRelics", "UniqueTablets",
+    "PrecursorTablets"
+  ]);
+});
+
+test("normalizes PoE2 stash item overview lines", () => {
+  const result = normalizeOverview({
+    lines: [
+      { id: 101, itemId: "unique-tablet-id", name: "Test Unique Tablet", baseType: "Test Tablet", detailsId: "test-unique-tablet", primaryValue: 2.5, listingCount: 12, icon: "https://example.com/tablet.png" },
+      { id: 102, itemId: "precursor-tablet-id", name: "Test Precursor Tablet", baseType: "Precursor Tablet", primaryValue: 0 }
+    ]
+  });
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items.find(x => x.name === "Test Unique Tablet").priced, true);
+  assert.equal(result.items.find(x => x.name === "Test Unique Tablet").icon, "https://example.com/tablet.png");
+  assert.equal(result.items.find(x => x.name === "Test Precursor Tablet").priced, false);
 });
