@@ -27,18 +27,29 @@ function hasArtwork(image, rect) { return regionVariance(image, rect) > 22 }
 function seamStrength(image, a, b, axis) {
   const { data, width, height } = image
   const vertical = axis === 'vertical'
-  const line = vertical ? (a.x + a.w + b.x) / 2 : (a.y + a.h + b.y) / 2
   const start = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
   const end = vertical ? Math.min(a.y + a.h, b.y + b.h) : Math.min(a.x + a.w, b.x + b.w)
-  let total = 0, count = 0
-  for (let p = start + (end - start) * .22; p < start + (end - start) * .78; p += 3) {
-    const x = vertical ? Math.round(line) : Math.round(p)
-    const y = vertical ? Math.round(p) : Math.round(line)
-    if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) continue
-    total += Math.abs(luminance(data, width, x - (vertical ? 1 : 0), y - (vertical ? 0 : 1)) - luminance(data, width, x + (vertical ? 1 : 0), y + (vertical ? 0 : 1)))
+  let total = 0, continuous = 0, count = 0
+  // Compare the artwork just inside each cell, skipping the one-pixel grid
+  // separator. A dark separator alone is not evidence that one item spans it.
+  for (let p = start + (end - start) * .2; p < start + (end - start) * .8; p += 2) {
+    const ax = vertical ? a.x + a.w - 3 : Math.round(p)
+    const ay = vertical ? Math.round(p) : a.y + a.h - 3
+    const bx = vertical ? b.x + 2 : Math.round(p)
+    const by = vertical ? Math.round(p) : b.y + 2
+    if (ax < 0 || ay < 0 || bx < 0 || by < 0 || ax >= width || bx >= width || ay >= height || by >= height) continue
+    const ai = (ay * width + ax) * 4, bi = (by * width + bx) * 4
+    const distance = (Math.abs(data[ai] - data[bi]) + Math.abs(data[ai + 1] - data[bi + 1]) + Math.abs(data[ai + 2] - data[bi + 2])) / 3
+    total += distance
+    if (distance < 24) continuous++
     count++
   }
-  return count ? total / count : 255
+  if (!count) return 255
+  const meanDifference = total / count
+  const continuity = continuous / count
+  // Be deliberately conservative: false multi-cell footprints are worse than
+  // leaving a true multi-cell item split for manual review.
+  return meanDifference < 18 && continuity >= .82 ? meanDifference : 255
 }
 function mergeOccupiedCells(image, grid) {
   const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
