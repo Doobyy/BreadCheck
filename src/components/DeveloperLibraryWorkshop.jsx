@@ -28,6 +28,9 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const [showSaved, setShowSaved] = useState(false)
   const [filter, setFilter] = useState('all')
   const [reviewFilter, setReviewFilter] = useState('all')
+  const [cellGroups, setCellGroups] = useState({})
+  const [activeCellGroup, setActiveCellGroup] = useState(1)
+  const CELL_GROUP_COLORS = ['#45bd78','#df5656','#4c91df','#d6a342','#ad75df','#39b9bd','#df7dba','#9ba8b5']
   useEffect(() => { getBuilderRecords().then(setSaved).catch(error => setNotice(error.message)) }, [])
   useEffect(() => () => { captureStreamRef.current?.getTracks().forEach(track => track.stop()) }, [])
   useEffect(() => {
@@ -80,13 +83,13 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     canvas.width = width; canvas.height = height
     canvas.getContext('2d').drawImage(video, x, top, width, height, 0, 0, width, height)
     const data = canvas.toDataURL('image/png')
-    setScreenshot(data); setRecords([])
+    setScreenshot(data); setRecords([]); setCellGroups({}); setActiveCellGroup(1)
     setNotice(`Captured stash region (${width}×${height}) from ${video.videoWidth}×${video.videoHeight} monitor. Ready to analyze.`)
   }
   async function ingest(file) {
     if (!file?.type.startsWith('image/')) return
     const data = await readFile(file)
-    setScreenshot(data); setRecords([])
+    setScreenshot(data); setRecords([]); setCellGroups({}); setActiveCellGroup(1)
     setNotice('Screenshot loaded. Choose the detection strategy and click Analyze.')
   }
   async function analyze() {
@@ -101,7 +104,37 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         (record.footprint?.cols ?? record.bounds?.footprint?.cols ?? 1) === 1 &&
         (record.footprint?.rows ?? record.bounds?.footprint?.rows ?? 1) === 1
       )
-      const next = await Promise.all(result.containers.map(async bounds => {
+      let sourceContainers = result.containers
+      if (mode === 'stash' && Object.keys(cellGroups).length) {
+        const grouped = new Map()
+        for (const [key, group] of Object.entries(cellGroups)) {
+          if (!group) continue
+          const [row, col] = key.split(':').map(Number)
+          if (!grouped.has(group)) grouped.set(group, [])
+          grouped.get(group).push({ row, col })
+        }
+        const groupedBounds = [], consumed = new Set(), invalidGroups = []
+        for (const [group, cells] of grouped) {
+          const minRow = Math.min(...cells.map(cell => cell.row)), maxRow = Math.max(...cells.map(cell => cell.row))
+          const minCol = Math.min(...cells.map(cell => cell.col)), maxCol = Math.max(...cells.map(cell => cell.col))
+          const cols = maxCol - minCol + 1, rows = maxRow - minRow + 1
+          const keys = new Set(cells.map(cell => `${cell.row}:${cell.col}`))
+          if (keys.size !== cols * rows) { invalidGroups.push(group); continue }
+          const origin = result.containers.find(item => item.row === minRow && item.col === minCol)
+          if (!origin) { invalidGroups.push(group); continue }
+          const bounds = getFootprintBounds(origin, cols, rows)
+          if (!bounds) { invalidGroups.push(group); continue }
+          bounds.manualGroup = group
+          groupedBounds.push(bounds)
+          cells.forEach(cell => consumed.add(`${cell.row}:${cell.col}`))
+        }
+        sourceContainers = [
+          ...result.containers.filter(item => !consumed.has(`${item.row}:${item.col}`)),
+          ...groupedBounds
+        ]
+        if (invalidGroups.length) setNotice(`Groups ${invalidGroups.join(', ')} are not complete rectangles or lack a detected top-left cell. Their cells remain separate crops; make each group a filled rectangle.`)
+      }
+      const next = await Promise.all(sourceContainers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
         const matches = knownRecords
@@ -115,7 +148,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         const priorIdentity = confidentMatch && !priorIgnore ? confidentMatch : null
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
-          footprintStatus: mode === 'stash' ? 'unresolved' : 'confirmed', footprintSelection: '',
+          footprintStatus: mode === 'stash' ? (bounds.manualGroup ? 'confirmed' : 'unresolved') : 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
           crop, fingerprint, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
           ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
@@ -132,7 +165,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const autoLinked = next.filter(record => record.classification === 'linked').length
       const autoIgnored = next.filter(record => record.matchedIgnoreId).length
       const suggested = next.filter(record => record.suggestedRecordId && record.classification === 'unclassified').length
-      setNotice(`Found ${next.length} occupied grid cells. Select each item's true footprint on its top-left cell; covered fragments will combine into one review item. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
+      setNotice(`Found ${result.containers.length} occupied cells and created ${next.length} review crops, including ${next.filter(record => record.bounds.manualGroup).length} manually grouped multi-cell item(s). Unassigned fragments remain independent crops. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -247,8 +280,9 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       <div className="dev-input-area">
         <div className="dev-dropzone" onClick={() => !screenshot && fileRef.current?.click()} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); ingest(event.dataTransfer.files[0]) }}>
           <input ref={fileRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={event => ingest(event.target.files[0])}/>
-          {screenshot ? <img src={screenshot} alt="Source screenshot"/> : <><strong>Paste or drop a stash screenshot</strong><span>Clipboard paste, PNG, JPG or WebP</span></>}
+          {screenshot ? <div className="dev-grid-painter"><img src={screenshot} alt="Source screenshot"/>{mode === 'stash' && <><div className="dev-grid-painter-cells">{Array.from({length:60},(_,index)=>{const row=Math.floor(index/12),col=index%12,key=`${row}:${col}`,group=cellGroups[key]||0;return <button key={key} type="button" aria-label={`Row ${row+1}, column ${col+1}, group ${group||'none'}`} title={group?`Item group ${group}`:'Unassigned'} style={group?{background:CELL_GROUP_COLORS[(group-1)%CELL_GROUP_COLORS.length]+'88',borderColor:CELL_GROUP_COLORS[(group-1)%CELL_GROUP_COLORS.length]}:{}} onClick={()=>setCellGroups(current=>{const next={...current};if(activeCellGroup===0||next[key]===activeCellGroup)delete next[key];else next[key]=activeCellGroup;return next})}/>)}</div></>}</div> : <><strong>Paste or drop a stash screenshot</strong><span>Clipboard paste, PNG, JPG or WebP</span></>}
         </div>
+        {screenshot && mode === 'stash' && <div className="dev-cell-group-tools"><b>MARK MULTI-CELL ITEMS</b><small>Select an item colour, then click every grid cell occupied by that same item. Select Clear to unpaint. Repeat with another colour for the next item.</small><div>{CELL_GROUP_COLORS.map((color,index)=><button type="button" key={index} className={activeCellGroup===index+1?'active':''} style={{'--cell-group-color':color}} onClick={()=>setActiveCellGroup(index+1)}>{index+1}</button>)}<button type="button" className={activeCellGroup===0?'active':''} onClick={()=>setActiveCellGroup(0)}>CLEAR</button><button type="button" className="ghost small" onClick={()=>setCellGroups({})}>RESET GRID</button></div><small>{Object.keys(cellGroups).length} cells assigned · group colours define separate crops</small></div>}
         <div className="dev-controls">
           <label>DETECTION STRATEGY<select value={mode} onChange={event => setMode(event.target.value)}><option value="stash">Standard stash · 5×12 grid + multi-cell items</option><option value="borders">Currency / specialized · detect bordered containers</option></select></label>
           <label>STOCK PROFILE<select value={profile} onChange={event => setProfile(event.target.value)}><option value="1920x900">1920 × 900</option><option value="1920x1080">1920 × 1080</option><option value="custom">Other / custom resolution</option></select></label>
@@ -258,12 +292,12 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         </div>
       </div>
       {records.length > 0 && <div className="dev-review">
-        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => !record.absorbedBy && record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Each cell starts as evidence only. Use the top-left cell's footprint selector to combine a multi-cell item. Covered fragments are automatically hidden; adjacent items remain separate unless you explicitly combine them. Artwork similarity never decides ownership.</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
+        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => !record.absorbedBy && record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Use the grid overlay above the screenshot to paint cells belonging to the same multi-cell item. Each colour is a separate item; unpainted cells stay independent. Artwork similarity never decides ownership.</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
         <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className="dev-crop-card" key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprintStatus !== 'confirmed' ? 'UNRESOLVED' : record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : `${record.footprint.cols}×${record.footprint.rows}`}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
           <div className="dev-crop-meta"><small>{record.bounds.row !== undefined ? `GRID CELL ${record.bounds.col + 1},${record.bounds.row + 1} · ` : ''}{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
-          {mode === 'stash' && <label>CONFIRM ITEM FOOTPRINT<select value={record.footprintSelection || ''} onChange={event => chooseFootprint(record, event.target.value)}><option value="">Unconfirmed · choose footprint…</option>{['1x1','2x1','3x1','1x2','1x3','2x2'].map(value => <option key={value} value={value}>{value.replace('x','×')}</option>)}</select></label>}
+          
           {record.footprintStatus !== 'confirmed' && <small className="dev-footprint-warning">UNVERIFIED FOOTPRINT · CANNOT ENTER LIBRARY</small>}
           <label>CLASSIFICATION<select value={record.classification} onChange={event => chooseType(record, event.target.value)}>{TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
           {(record.classification === 'linked' || record.suggestedRecordId) && <div className="dev-classify-fields"><small>{record.classification === 'linked' ? `Matched existing identity (visual distance ${record.matchDistance}).` : `Possible existing match (visual distance ${record.matchDistance}); confirm before linking.`}</small><select value={record.linkedIdentity ? JSON.stringify(record.linkedIdentity) : ''} onChange={event => { const identity = JSON.parse(event.target.value); patch(record.id, { classification: 'linked', linkedIdentity: identity, matchedRecordId: record.suggestedRecordId || record.matchedRecordId }) }}><option value="">Choose existing identity…</option>{[...new Map(saved.filter(item => item.identity && item.classification !== 'ignore').map(item => [JSON.stringify(item.identity), item.identity])).values()].map(identity => <option key={JSON.stringify(identity)} value={JSON.stringify(identity)}>{identity.name || identity.itemId || 'Unnamed identity'}{identity.variant ? ` · ${identity.variant}` : ''}</option>)}</select><small>Currently linked to: {record.linkedIdentity?.name || record.linkedIdentity?.itemId || 'Not linked'}</small></div>}
