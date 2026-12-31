@@ -5,7 +5,7 @@ import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/econom
 
 const uid = () => crypto.randomUUID()
 const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file) })
-const TYPES = [{ value: 'unclassified', label: 'Unclassified' }, { value: 'ninja', label: 'PoE Ninja item' }, { value: 'custom', label: 'Custom item' }, { value: 'ignore', label: 'Ignore' }]
+const TYPES = [{ value: 'unclassified', label: 'Unknown / unclassified' }, { value: 'linked', label: 'Recognized existing identity' }, { value: 'ninja', label: 'PoE Ninja item' }, { value: 'custom', label: 'Custom item' }, { value: 'ignore', label: 'Ignore' }]
 export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const fileRef = useRef(null)
   const [screenshot, setScreenshot] = useState('')
@@ -43,26 +43,38 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setBusy(true); setRecords([]); setNotice('Detecting item containers and generating standardized crops…')
     try {
       const result = await detectLibraryContainers(screenshot, mode)
-      const ignoredRecords = saved.filter(record => record.classification === 'ignore' && record.fingerprint)
+      const knownRecords = saved.filter(record => record.fingerprint && record.identity)
       const next = await Promise.all(result.containers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
-        const priorIgnore = ignoredRecords
+        const matches = knownRecords
           .map(record => ({ record, distance: fingerprintDistance(fingerprint, record.fingerprint) }))
-          .filter(match => match.distance <= 3)
-          .sort((a, b) => a.distance - b.distance)[0]
+          .sort((a, b) => a.distance - b.distance)
+        const bestMatch = matches[0]
+        // Only auto-link close visual matches. Weaker matches remain suggestions for manual review.
+        const confidentMatch = bestMatch && bestMatch.distance <= 4 ? bestMatch : null
+        const suggestedMatch = !confidentMatch && bestMatch && bestMatch.distance <= 10 ? bestMatch : null
+        const priorIgnore = confidentMatch?.record.classification === 'ignore' ? confidentMatch : null
+        const priorIdentity = confidentMatch && !priorIgnore ? confidentMatch : null
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
-          crop, fingerprint, classification: priorIgnore ? 'ignore' : 'unclassified',
-          ignoreReason: priorIgnore ? 'Previously ignored visual match' : '',
+          crop, fingerprint, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
+          ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
+          matchedRecordId: priorIdentity?.record.id || null,
+          linkedIdentity: priorIdentity?.record.identity || null,
+          suggestedRecordId: suggestedMatch?.record.id || null,
+          suggestedIdentity: suggestedMatch?.record.identity || null,
+          matchDistance: confidentMatch?.distance ?? suggestedMatch?.distance ?? null,
           profile, sourceDimensions: { width: result.imageWidth, height: result.imageHeight },
           layout: result.layout
         }
       }))
       setRecords(next)
+      const autoLinked = next.filter(record => record.classification === 'linked').length
       const autoIgnored = next.filter(record => record.matchedIgnoreId).length
-      setNotice(`Found ${next.length} candidate containers using ${mode === 'stash' ? '5×12 grid + multi-cell grouping' : 'border-based detection'}. ${autoIgnored} previously ignored visual matches were pre-classified.`)
+      const suggested = next.filter(record => record.suggestedRecordId && record.classification === 'unclassified').length
+      setNotice(`Found ${next.length} containers. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review; the rest are unknown.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -79,7 +91,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   }
   function patch(id, changes) { setRecords(current => current.map(record => record.id === id ? { ...record, ...changes } : record)) }
   function chooseType(record, classification) {
-    patch(record.id, { classification, ninjaType: classification === 'ninja' ? (record.ninjaType || 'Currency') : '', ninjaId: '', ninjaName: '', customName: '', manualPrice: '', manualCurrency: 'divine' })
+    patch(record.id, { classification, ninjaType: classification === 'ninja' ? (record.ninjaType || 'Currency') : '', ninjaId: '', ninjaName: '', customName: '', manualPrice: '', manualCurrency: 'divine', linkedIdentity: classification === 'linked' ? (record.linkedIdentity || record.suggestedIdentity || null) : null })
     if (classification === 'ninja') loadMarket(record.ninjaType || 'Currency')
   }
   function chooseNinjaType(record, type) {
@@ -95,13 +107,15 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     if (!ready.length) { setNotice('Classify at least one crop before saving.'); return }
     const payload = ready.map(record => ({
       ...record, savedAt: Date.now(),
-      identity: record.classification === 'ninja'
+      identity: record.classification === 'linked'
+        ? record.linkedIdentity
+        : record.classification === 'ninja'
         ? { type: 'ninja', category: record.ninjaType, itemId: record.ninjaId, name: record.ninjaName, variant: record.ninjaVariant || '', baseType: record.ninjaBaseType || '', detailsId: record.ninjaDetailsId || '' }
         : record.classification === 'custom'
           ? { type: 'custom', name: record.customName.trim(), category: record.customCategory || 'Custom', manualPrice: record.manualPrice === '' ? null : Number(record.manualPrice), manualCurrency: record.manualCurrency || 'divine' }
           : { type: 'ignore', reason: record.ignoreReason || '' }
     }))
-    const invalid = payload.find(record => record.classification === 'ninja' && !record.identity.itemId || record.classification === 'custom' && !record.identity.name)
+    const invalid = payload.find(record => record.classification === 'linked' && !record.identity || record.classification === 'ninja' && !record.identity.itemId || record.classification === 'custom' && !record.identity.name)
     if (invalid) { setNotice('Every Ninja item needs a listing selection, and every custom item needs a name.'); return }
     await saveBuilderRecords(payload)
     setSaved(current => [...payload, ...current])
@@ -147,10 +161,11 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       {records.length > 0 && <div className="dev-review">
         <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>Classify each crop; ignored and custom items are stored separately from Ninja mappings.</small></div><button className="primary" onClick={saveBatch}>SAVE CLASSIFIED ({records.filter(record => record.classification !== 'unclassified').length})</button></div>
         <div className="dev-crop-grid">{records.map((record, index) => <article className="dev-crop-card" key={record.id}>
-          <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.matchedIgnoreId ? 'KNOWN IGNORE' : record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'CONTAINER'}</span></div>
+          <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'UNKNOWN'}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
           <div className="dev-crop-meta"><small>{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
           <label>CLASSIFICATION<select value={record.classification} onChange={event => chooseType(record, event.target.value)}>{TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
+          {(record.classification === 'linked' || record.suggestedRecordId) && <div className="dev-classify-fields"><small>{record.classification === 'linked' ? `Matched existing identity (visual distance ${record.matchDistance}).` : `Possible existing match (visual distance ${record.matchDistance}); confirm before linking.`}</small><select value={record.linkedIdentity ? JSON.stringify(record.linkedIdentity) : ''} onChange={event => { const identity = JSON.parse(event.target.value); patch(record.id, { classification: 'linked', linkedIdentity: identity, matchedRecordId: record.suggestedRecordId || record.matchedRecordId }) }}><option value="">Choose existing identity…</option>{[...new Map(saved.filter(item => item.identity && item.classification !== 'ignore').map(item => [JSON.stringify(item.identity), item.identity])).values()].map(identity => <option key={JSON.stringify(identity)} value={JSON.stringify(identity)}>{identity.name || identity.itemId || 'Unnamed identity'}{identity.variant ? ` · ${identity.variant}` : ''}</option>)}</select><small>Currently linked to: {record.linkedIdentity?.name || record.linkedIdentity?.itemId || 'Not linked'}</small></div>}
           {record.classification === 'ninja' && <div className="dev-classify-fields">
             <label>NINJA CATEGORY<select value={record.ninjaType || 'Currency'} onChange={event => chooseNinjaType(record, event.target.value)}>{POE2_MARKET_CATEGORIES.map(item => <option key={item.type} value={item.type}>{item.label}</option>)}</select></label>
             <button className="ghost small" onClick={() => loadMarket(record.ninjaType || 'Currency')}>{marketBusy[record.ninjaType] ? 'LOADING…' : 'LOAD LISTINGS'}</button>
@@ -172,7 +187,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     </div>
     <div className="panel dev-saved-panel">
       <div className="panel-head"><div><small>INDEXEDDB · LOCAL ONLY</small><h2>Saved workshop records ({saved.length})</h2></div><div className="toolbar"><button className="ghost" onClick={exportLibrary} disabled={!saved.length}>EXPORT LIBRARY JSON</button><button className="ghost" onClick={() => setShowSaved(value => !value)}>{showSaved ? 'HIDE SAVED' : 'SHOW SAVED'}</button></div></div>
-      {showSaved && <><div className="dev-saved-toolbar"><label>FILTER<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option>{TYPES.filter(type => type.value !== 'unclassified').map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label><span>Saved crops are not yet connected to BreadCheck's scanner library.</span></div><div className="dev-saved-list">{visibleSaved.map(record => <article key={record.id} className="dev-saved-row"><img src={record.crop} alt="Saved template"/><div><b>{record.identity?.name || record.identity?.itemId || record.identity?.reason || 'Ignored / unlabelled'}</b><small>{record.profile} · {record.classification} · {record.source}</small></div><button className="ghost small" onClick={() => removeSaved(record.id)}>DELETE</button></article>)}</div></>}
+      {showSaved && <><div className="dev-saved-toolbar"><label>FILTER<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option>{TYPES.filter(type => type.value !== 'unclassified').map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label><span>Recognized crops are saved as additional samples under their existing identity; unknowns stay unclassified until you label them.</span></div><div className="dev-saved-list">{visibleSaved.map(record => <article key={record.id} className="dev-saved-row"><img src={record.crop} alt="Saved template"/><div><b>{record.identity?.name || record.identity?.itemId || record.identity?.reason || 'Ignored / unlabelled'}</b><small>{record.profile} · {record.classification} · {record.source} · {record.fingerprint ? 'fingerprinted' : 'no fingerprint'}</small></div><button className="ghost small" onClick={() => removeSaved(record.id)}>DELETE</button></article>)}</div></>}
     </div>
   </section>
 }
