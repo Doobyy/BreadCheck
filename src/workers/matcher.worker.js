@@ -185,7 +185,7 @@ function tierFromVariant(variant){const value=String(variant||'').toLowerCase();
 function getCacheKey(manifest,cells){
   const w=cells.length?Math.round(cells.reduce((s,c)=>s+c.w,0)/cells.length):0
   const h=cells.length?Math.round(cells.reduce((s,c)=>s+c.h,0)/cells.length):0
-  return w+'x'+h+'|'+manifest.map(item=>[item.id,item.itemId,item.sourceType,item.icon||'',item.dataUrl?.length||0].join(':')).join('|')
+  return w+'x'+h+'|'+manifest.map(item=>[item.id,item.itemId,item.sourceType,item.tabletCrop?'tablet':'standard',item.icon||'',item.dataUrl?.length||0].join(':')).join('|')
 }
 async function prepareTemplates(manifest,cells=[]){
   const cacheKey=getCacheKey(manifest,cells)
