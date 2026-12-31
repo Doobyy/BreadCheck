@@ -2,7 +2,7 @@ const API_BASE = "https://poe.ninja/poe2/api/economy";
 const REQUEST_TIMEOUT_MS = 12000;
 const USER_AGENT = "BreadCheck/1.0 (PoE2 market data; https://github.com/Doobyy/BreadCheck)";
 
-// Exchange categories only: currency-like tradeables, not unique gear/stash tabs.
+// Currency-like tradeables use the exchange overview endpoint.
 export const MARKET_CATEGORIES = [
   "Currency",
   "Fragments",
@@ -19,6 +19,19 @@ export const MARKET_CATEGORIES = [
   "Breach",
   "Verisium",
   "Forgemarks"
+];
+
+// Unique equipment and Atlas tablets use poe.ninja's stash item overview endpoint.
+export const STASH_ITEM_CATEGORIES = [
+  "UniqueWeapons",
+  "UniqueArmours",
+  "UniqueAccessories",
+  "UniqueFlasks",
+  "UniqueCharms",
+  "UniqueJewels",
+  "UniqueSanctumRelics",
+  "UniqueTablets",
+  "PrecursorTablets"
 ];
 
 const cors = {
@@ -39,7 +52,9 @@ export default {
         return json({
           ok: true,
           service: "breadcheck-poe2-market",
-          categories: MARKET_CATEGORIES,
+          categories: [...MARKET_CATEGORIES, ...STASH_ITEM_CATEGORIES],
+          exchangeCategories: MARKET_CATEGORIES,
+          stashItemCategories: STASH_ITEM_CATEGORIES,
           cacheConfigured: false,
           generatedAt: new Date().toISOString()
         });
@@ -74,8 +89,9 @@ export default {
       if (url.pathname === "/api/market") {
         const league = requiredLeague(url);
         const type = String(url.searchParams.get("type") || "Currency");
-        if (!MARKET_CATEGORIES.includes(type)) return json({ ok: false, error: "unsupported_category", supported: MARKET_CATEGORIES }, 400);
-        const result = await getCategory(env, league, type);
+        const kind = MARKET_CATEGORIES.includes(type) ? "exchange" : STASH_ITEM_CATEGORIES.includes(type) ? "stash" : null;
+        if (!kind) return json({ ok: false, error: "unsupported_category", supported: [...MARKET_CATEGORIES, ...STASH_ITEM_CATEGORIES] }, 400);
+        const result = await getCategory(env, league, type, kind);
         return json({ ok: true, league, type, ...result.data, _meta: result.meta });
       }
 
@@ -140,8 +156,10 @@ function categoryKey(league, type) {
   return `${CACHE_PREFIX}:market:${String(league).toLowerCase().replace(/[^a-z0-9-]/g, "-")}:${type}`;
 }
 
-async function getCategory(_env, league, type) {
-  const endpoint = `${API_BASE}/exchange/current/overview?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`;
+async function getCategory(_env, league, type, kind = "exchange") {
+  const endpoint = kind === "stash"
+    ? `${API_BASE}/stash/current/item/overview?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`
+    : `${API_BASE}/exchange/current/overview?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`;
   const payload = await fetchJson(endpoint);
   const data = normalizeOverview(payload);
   if (!data.items.length) throw new Error(`PoE Ninja returned no catalogue items for ${type}`);
