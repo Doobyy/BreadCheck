@@ -70,7 +70,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   async function captureStash() {
     const video = captureVideoRef.current
     if (!screenReady || !video?.videoWidth) return
-    const width = 527, height = 220, right = 14, top = 192
+    const width = 527, height = 220, right = 14, top = 492
     const x = video.videoWidth - right - width
     if (x < 0 || top + height > video.videoHeight) {
       setNotice(`Captured monitor is ${video.videoWidth}×${video.videoHeight}; it is too small for the calibrated 527×220 stash region at right 14 / top 192 px. Check monitor selection and display scaling.`)
