@@ -135,17 +135,35 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const next = await Promise.all(sourceContainers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
+        // Tablets are saved with the uses-remaining strip trimmed from the right.
+        // Compare tablet library samples against the same trimmed source crop,
+        // while all other identities continue using the standard crop.
+        const hasTabletSamples = knownRecords.some(record => record.identity?.category === 'Tablet')
+        const tabletFingerprint = hasTabletSamples
+          ? await fingerprintImage(await makeRecognitionCrop(screenshot, bounds, { rightInset: 17 }))
+          : null
         const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
         const matches = knownRecords
           .filter(record => (record.footprint?.cols ?? record.bounds?.footprint?.cols ?? 1) === cols && (record.footprint?.rows ?? record.bounds?.footprint?.rows ?? 1) === rows)
-          .map(record => ({ record, distance: fingerprintDistance(fingerprint, record.fingerprint) }))
+          .map(record => ({
+            record,
+            distance: fingerprintDistance(
+              record.identity?.category === 'Tablet' ? tabletFingerprint : fingerprint,
+              record.fingerprint
+            )
+          }))
           .sort((a, b) => a.distance - b.distance)
         const bestMatch = matches[0]
-        // Only auto-link close visual matches. Weaker matches remain suggestions for manual review.
+        // Ignore is a reusable library decision: propagate it to same-footprint
+        // samples within the suggestion threshold, not just near-perfect matches.
+        const priorIgnore = bestMatch && bestMatch.distance <= 10 && bestMatch.record.classification === 'ignore'
+          ? bestMatch
+          : null
+        // Only auto-link identities at the stricter threshold. Weaker non-ignore
+        // matches remain suggestions for manual review.
         const confidentMatch = bestMatch && bestMatch.distance <= 4 ? bestMatch : null
-        const suggestedMatch = !confidentMatch && bestMatch && bestMatch.distance <= 10 ? bestMatch : null
-        const priorIgnore = confidentMatch?.record.classification === 'ignore' ? confidentMatch : null
-        const priorIdentity = confidentMatch && !priorIgnore ? confidentMatch : null
+        const suggestedMatch = !priorIgnore && !confidentMatch && bestMatch && bestMatch.distance <= 10 ? bestMatch : null
+        const priorIdentity = confidentMatch && confidentMatch.record.classification !== 'ignore' ? confidentMatch : null
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
           footprintStatus: 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
