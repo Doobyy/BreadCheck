@@ -93,16 +93,17 @@ export function detectAxisGridLines(profile,count,minPitch,maxPitch) {
   if(deviation>.12)return null
   return {lines,pitch:avg,strength,confidence:Math.max(0,Math.min(1,(strength-1)/2))}
 }
-export function detectStashGrid(imageData) {
+export function detectStashGrid(imageData, options = {}) {
   const {width,height}=imageData
   const xProfile=axisEdgeProfile(imageData,'x',.16,.88)
   const yProfile=axisEdgeProfile(imageData,'y',.12,.92)
   // Stash cells are square: solve both axes together at one shared pitch.
   // Independent searches can mistake repeated icon-art edges for a smaller grid.
-  const maxPitch=Math.floor(Math.min((width-8)/12,(height-8)/5,260,240))
-  // A real stash grid should occupy most of the screenshot, not a small
-  // coincidental patch of repeated artwork in one corner.
-  const minPitch=Math.ceil(Math.max(width*.80/12,height*.78/5,12))
+  const maxPitch=Math.floor(options.maxPitch ?? Math.min((width-8)/12,(height-8)/5,260,240))
+  // The production scanner expects a full-width grid crop; the developer
+  // workshop accepts a complete game screenshot where a 43px stash grid
+  // occupies only part of the frame.
+  const minPitch=Math.ceil(options.minPitch ?? Math.max(width*.80/12,height*.78/5,12))
   let best=null
   for(let pitch=minPitch;pitch<=maxPitch;pitch++){
     const x=detectAxisGridLines(xProfile,13,pitch,pitch)
