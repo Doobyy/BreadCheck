@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getBuilderRecords, saveBuilderRecord, saveBuilderRecords } from '../services/db'
-import { detectLibraryContainers, makeRecognitionCrop } from '../services/libraryBuilder'
+import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance } from '../services/libraryBuilder'
 import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/economy'
 
 const uid = () => crypto.randomUUID()
@@ -43,14 +43,26 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setBusy(true); setRecords([]); setNotice('Detecting item containers and generating standardized crops…')
     try {
       const result = await detectLibraryContainers(screenshot, mode)
-      const next = await Promise.all(result.containers.map(async (bounds, index) => ({
-        id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
-        crop: await makeRecognitionCrop(screenshot, bounds), classification: 'unclassified',
-        profile, sourceImage: screenshot, sourceDimensions: { width: result.imageWidth, height: result.imageHeight },
-        layout: result.layout
-      })))
+      const ignoredRecords = saved.filter(record => record.classification === 'ignore' && record.fingerprint)
+      const next = await Promise.all(result.containers.map(async bounds => {
+        const crop = await makeRecognitionCrop(screenshot, bounds)
+        const fingerprint = await fingerprintImage(crop)
+        const priorIgnore = ignoredRecords
+          .map(record => ({ record, distance: fingerprintDistance(fingerprint, record.fingerprint) }))
+          .filter(match => match.distance <= 5)
+          .sort((a, b) => a.distance - b.distance)[0]
+        return {
+          id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
+          crop, fingerprint, classification: priorIgnore ? 'ignore' : 'unclassified',
+          ignoreReason: priorIgnore ? 'Previously ignored visual match' : '',
+          matchedIgnoreId: priorIgnore?.record.id || null,
+          profile, sourceDimensions: { width: result.imageWidth, height: result.imageHeight },
+          layout: result.layout
+        }
+      }))
       setRecords(next)
-      setNotice(`Found ${next.length} candidate containers using ${mode === 'stash' ? '5×12 grid + multi-cell grouping' : 'border-based detection'}. Every candidate is ready for review.`)
+      const autoIgnored = next.filter(record => record.matchedIgnoreId).length
+      setNotice(`Found ${next.length} candidate containers using ${mode === 'stash' ? '5×12 grid + multi-cell grouping' : 'border-based detection'}. ${autoIgnored} previously ignored visual matches were pre-classified.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -82,7 +94,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     const ready = records.filter(record => record.classification !== 'unclassified')
     if (!ready.length) { setNotice('Classify at least one crop before saving.'); return }
     const payload = ready.map(record => ({
-      ...record, sourceImage: undefined, savedAt: Date.now(),
+      ...record, savedAt: Date.now(),
       identity: record.classification === 'ninja'
         ? { type: 'ninja', category: record.ninjaType, itemId: record.ninjaId, name: record.ninjaName, variant: record.ninjaVariant || '', baseType: record.ninjaBaseType || '', detailsId: record.ninjaDetailsId || '' }
         : record.classification === 'custom'
@@ -127,7 +139,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       {records.length > 0 && <div className="dev-review">
         <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>Classify each crop; ignored and custom items are stored separately from Ninja mappings.</small></div><button className="primary" onClick={saveBatch}>SAVE CLASSIFIED ({records.filter(record => record.classification !== 'unclassified').length})</button></div>
         <div className="dev-crop-grid">{records.map((record, index) => <article className="dev-crop-card" key={record.id}>
-          <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'CONTAINER'}</span></div>
+          <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.matchedIgnoreId ? 'KNOWN IGNORE' : record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'CONTAINER'}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
           <div className="dev-crop-meta"><small>{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
           <label>CLASSIFICATION<select value={record.classification} onChange={event => chooseType(record, event.target.value)}>{TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
