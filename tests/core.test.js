@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
-import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds } from '../src/services/libraryBuilder.js'
+import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds, resolveExistingLibraryMatch } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
@@ -14,6 +14,18 @@ const pixels={width:3,height:2,data:new Uint8ClampedArray([255,0,0,255,0,0,0,255
 assert.equal(hammingDistance(differenceHash(pixels),differenceHash(pixels)),0)
 assert.equal(fingerprintDistance('101010', '101000'), 1)
 assert.equal(fingerprintDistance('101010', '000101'), 5)
+const sameIdentitySamples = [
+  { record: { id: 'sample-a', classification: 'linked', identity: { itemId: 'divine', name: 'Divine Orb' } }, distance: 6 },
+  { record: { id: 'sample-b', classification: 'linked', identity: { itemId: 'divine', name: 'Divine Orb' } }, distance: 7 },
+  { record: { id: 'sample-c', classification: 'linked', identity: { itemId: 'exalted', name: 'Exalted Orb' } }, distance: 12 }
+]
+assert.equal(resolveExistingLibraryMatch(sameIdentitySamples).confidentMatch.distance, 6, 'distance 6 should auto-link when the next distinct identity is clearly farther away')
+const ambiguousIdentitySamples = [
+  { record: { id: 'sample-a', classification: 'linked', identity: { itemId: 'divine' } }, distance: 6 },
+  { record: { id: 'sample-b', classification: 'linked', identity: { itemId: 'exalted' } }, distance: 7 }
+]
+assert.equal(resolveExistingLibraryMatch(ambiguousIdentitySamples).confidentMatch, null, 'near-tied identities must remain suggestions')
+assert.equal(resolveExistingLibraryMatch(ambiguousIdentitySamples).suggestedMatch.distance, 6)
 
 const makeCalibratedStash = () => {
   const width = 527, height = 220, data = new Uint8ClampedArray(width * height * 4)
