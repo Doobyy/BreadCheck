@@ -33,8 +33,10 @@ const separateDetections = detectStandardStashContainers(separateItems).containe
 assert.equal(separateDetections.length, 2, 'adjacent separate icons must not be merged into a false 2x1 item')
 assert.ok(separateDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
 const spanningItem = makeCalibratedStash()
-for (let col = 0; col < 2; col++) for (let y = 5; y < 38; y++) for (let x = 5; x < 38; x++) {
-  const globalX = col * 44 + x, value = 40 + globalX * 1.5, i = (y * spanningItem.width + globalX) * 4
+// One continuous graphic crosses the internal separator, while its transparent
+// outer padding leaves the normal stash grid visible around the artwork.
+for (let y = 10; y < 33; y++) for (let globalX = 5; globalX < 82; globalX++) {
+  const value = 40 + globalX * 1.5, i = (y * spanningItem.width + globalX) * 4
   spanningItem.data[i] = value; spanningItem.data[i + 1] = value; spanningItem.data[i + 2] = value
 }
 const spanningDetections = detectStandardStashContainers(spanningItem).containers
