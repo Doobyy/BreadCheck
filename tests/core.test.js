@@ -144,6 +144,7 @@ assert.equal(curatedTabletManifest.length, 1, 'stash-category Ninja identities m
 assert.equal(curatedTabletManifest[0].name, 'Freedom of Faith')
 assert.equal(curatedTabletManifest[0].itemId, 'curated:406', 'curated scanner ID must match App synthetic identity ID')
 assert.equal(curatedTabletManifest[0].sourceType, 'curated-library')
+assert.equal(curatedTabletManifest[0].tabletCrop, true, 'Ninja stash tablet templates receive tablet-specific right-edge normalization')
 
 const syntheticProfile = new Float32Array(250)
 for (let i = 0; i < 13; i++) syntheticProfile[20 + i * 15] = 20
