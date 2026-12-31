@@ -199,12 +199,14 @@ function loadImage(source) {
   imagePromises.set(source, pending)
   return pending
 }
-export async function makeRecognitionCrop(source, bounds) {
+export async function makeRecognitionCrop(source, bounds, { rightInset = 3 } = {}) {
   const image = await loadImage(source)
   const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
   const sourceX = bounds.x + 3
   const sourceY = bounds.y + 14
-  const sourceW = Math.max(1, bounds.w - 6 - (cols - 1))
+  // The standard crop removes 3px from each horizontal edge. Tablets need
+  // another 14px removed on the right to exclude the stack-count overlay.
+  const sourceW = Math.max(1, bounds.w - 3 - rightInset - (cols - 1))
   const sourceH = Math.max(1, bounds.h - 17 - (rows - 1))
   const canvas = document.createElement('canvas')
   canvas.width = 40 * cols
