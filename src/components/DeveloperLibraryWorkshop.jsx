@@ -280,7 +280,42 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       <div className="dev-input-area">
         <div className="dev-dropzone" onClick={() => !screenshot && fileRef.current?.click()} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); ingest(event.dataTransfer.files[0]) }}>
           <input ref={fileRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={event => ingest(event.target.files[0])}/>
-          {screenshot ? <div className="dev-grid-painter"><img src={screenshot} alt="Source screenshot"/>{mode === 'stash' && <><div className="dev-grid-painter-cells">{Array.from({length:60},(_,index)=>{const row=Math.floor(index/12),col=index%12,key=`${row}:${col}`,group=cellGroups[key]||0;return <button key={key} type="button" aria-label={`Row ${row+1}, column ${col+1}, group ${group||'none'}`} title={group?`Item group ${group}`:'Unassigned'} style={group?{background:CELL_GROUP_COLORS[(group-1)%CELL_GROUP_COLORS.length]+'88',borderColor:CELL_GROUP_COLORS[(group-1)%CELL_GROUP_COLORS.length]}:{}} onClick={()=>setCellGroups(current=>{const next={...current};if(activeCellGroup===0||next[key]===activeCellGroup)delete next[key];else next[key]=activeCellGroup;return next})}/>)}</div></>}</div> : <><strong>Paste or drop a stash screenshot</strong><span>Clipboard paste, PNG, JPG or WebP</span></>}
+          {screenshot ? (
+            <div className="dev-grid-painter">
+              <img src={screenshot} alt="Source screenshot"/>
+              {mode === 'stash' ? (
+                <div className="dev-grid-painter-cells">
+                  {Array.from({ length: 60 }, (_, index) => {
+                    const row = Math.floor(index / 12)
+                    const col = index % 12
+                    const key = row + ':' + col
+                    const group = cellGroups[key] || 0
+                    const color = group ? CELL_GROUP_COLORS[(group - 1) % CELL_GROUP_COLORS.length] : null
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-label={'Row ' + (row + 1) + ', column ' + (col + 1) + ', group ' + (group || 'none')}
+                        title={group ? 'Item group ' + group : 'Unassigned'}
+                        style={color ? { background: color + '88', borderColor: color } : {}}
+                        onClick={() => setCellGroups(current => {
+                          const next = { ...current }
+                          if (activeCellGroup === 0 || next[key] === activeCellGroup) delete next[key]
+                          else next[key] = activeCellGroup
+                          return next
+                        })}
+                      />
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <strong>Paste or drop a stash screenshot</strong>
+              <span>Clipboard paste, PNG, JPG or WebP</span>
+            </>
+          )}
         </div>
         {screenshot && mode === 'stash' && <div className="dev-cell-group-tools"><b>MARK MULTI-CELL ITEMS</b><small>Select an item colour, then click every grid cell occupied by that same item. Select Clear to unpaint. Repeat with another colour for the next item.</small><div>{CELL_GROUP_COLORS.map((color,index)=><button type="button" key={index} className={activeCellGroup===index+1?'active':''} style={{'--cell-group-color':color}} onClick={()=>setActiveCellGroup(index+1)}>{index+1}</button>)}<button type="button" className={activeCellGroup===0?'active':''} onClick={()=>setActiveCellGroup(0)}>CLEAR</button><button type="button" className="ghost small" onClick={()=>setCellGroups({})}>RESET GRID</button></div><small>{Object.keys(cellGroups).length} cells assigned · group colours define separate crops</small></div>}
         <div className="dev-controls">
