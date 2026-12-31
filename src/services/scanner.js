@@ -53,8 +53,16 @@ export function buildRecognitionManifest(items,samples,libraryRecords=[]) {
     return item||null
   }
   const curated=libraryRecords.filter(record=>record.crop&&record.identity&&record.footprintStatus==='confirmed').flatMap(record=>{
+    const identity=record.identity||{}
     const item=resolveLibraryItem(record)
-    return item?[{id:`curated:${record.id}`,itemId:item.id,name:item.name,dataUrl:record.crop,sourceType:'curated-library',variant:item.variant||record.identity.variant||'',romanNumeralGroup:item.romanNumeralGroup||null,footprintCols:record.footprint?.cols||1,footprintRows:record.footprint?.rows||1}]:[]
+    // Curated Ninja identities must remain recognizable even when their
+    // market category is a stash endpoint (equipment/tablets), not exchange.
+    // Fall back to the same stable synthetic ID App exposes for valuation.
+    const name=item?.name||identity.name||identity.baseType||''
+    const key=identity.itemId||[name,identity.variant||'',identity.category||''].join('|')
+    const itemId=item?.id||`curated:${key}`
+    if(!name)return []
+    return [{id:`curated:${record.id}`,itemId,name,dataUrl:record.crop,sourceType:'curated-library',variant:item?.variant||identity.variant||'',romanNumeralGroup:item?.romanNumeralGroup||`${identity.category||'curated'}:${identity.baseType||name}`,footprintCols:record.footprint?.cols||1,footprintRows:record.footprint?.rows||1}]
   })
   return [...samplesManifest,...curated].concat(items.filter(item=>item.settings?.enabled!==false&&item.ninjaIcon).map(item=>({
     id:`ninja:${item.id}`,itemId:item.id,name:item.name,
