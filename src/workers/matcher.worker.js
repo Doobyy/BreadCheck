@@ -124,6 +124,21 @@ async function templatePixels(template){
     return pixels
   }catch{pixelCache.delete(key);return null}
 }
+export function trimTabletRecognitionPixels(pixels){
+  // Older saved Ninja tablet records contain the standard-width crop. Trim
+  // only its right edge to the tablet artwork ratio; already-trimmed crops
+  // remain untouched. The left/top anchor therefore stays identical to the
+  // Library Builder and the scanner's curated-library patch rectangle.
+  if(!pixels?.width||!pixels?.height||pixels.width/pixels.height<=1.1)return pixels
+  const targetWidth=Math.max(6,Math.round(pixels.height*23/26))
+  if(targetWidth>=pixels.width)return pixels
+  const data=new Uint8ClampedArray(targetWidth*pixels.height*4)
+  for(let y=0;y<pixels.height;y++){
+    const from=y*pixels.width*4,to=y*targetWidth*4
+    data.set(pixels.data.subarray(from,from+targetWidth*4),to)
+  }
+  return {width:targetWidth,height:pixels.height,data}
+}
 function fitPixels(pixels,width,height){
   // Trim transparent CDN padding before fitting; preserve a small halo margin.
   let left=pixels.width,top=pixels.height,right=-1,bottom=-1
@@ -183,6 +198,7 @@ async function prepareTemplates(manifest,cells=[]){
   const prepared=await mapLimit(manifest,8,async item=>{
     let pixels=await templatePixels(item)
     if(!pixels||pixels.width<6||pixels.height<6)return null
+    if(item.tabletCrop)pixels=trimTabletRecognitionPixels(pixels)
     // Only Ninja CDN artwork is resized. User-created crops remain at their
     // exact captured pixel dimensions and are compared at native 1:1 scale.
     if(item.sourceType==='poe.ninja-cdn'){
