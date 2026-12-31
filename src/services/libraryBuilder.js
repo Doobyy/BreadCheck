@@ -168,14 +168,14 @@ export async function makeRecognitionCrop(source, bounds) {
   // recognition artwork remains aligned to a common 40x29 (per 43px) canvas.
   const contentX = bounds.x + 3 * scaleX
   const contentY = bounds.y + 14 * scaleY
-  const contentW = Math.max(1, bounds.w - 6 * scaleX)
-  const contentH = Math.max(1, bounds.h - 17 * scaleY)
+  const contentW = Math.max(1, bounds.w - 6 * cols * scaleX)
+  const contentH = Math.max(1, bounds.h - 17 * rows * scaleY)
   const outputW = 40 * cols
   const outputH = 29 * rows
   const canvas = document.createElement('canvas')
   canvas.width = outputW; canvas.height = outputH
   const context = canvas.getContext('2d')
-  context.drawImage(image, contentX, contentY, contentW, contentH, 1 * scaleX, 0, contentW, contentH)
+  context.drawImage(image, contentX, contentY, contentW, contentH, 1 * cols * scaleX, 0, contentW, contentH)
   // Transparent 3px bottom padding restores the 29px template height while
   // keeping the actual source crop 3px clear of the cell's bottom border.
   return canvas.toDataURL('image/png')
