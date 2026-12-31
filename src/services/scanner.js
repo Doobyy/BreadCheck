@@ -201,7 +201,7 @@ export async function recognizeStash({image,items,samples,libraryRecords=[],onPr
   const { readStackQuantity } = await import('./stackQuantity.js')
   await Promise.all(slots.filter(slot=>slot.itemId).map(async slot=>{
     try {
-      const quantity=await readStackQuantity(image,{x:slot.bounds.x,y:slot.bounds.y,w:slot.bounds.w,h:slot.bounds.h})
+      const quantity=await readStackQuantity(image,{x:slot.bounds.x,y:slot.bounds.y,w:slot.bounds.w,h:slot.bounds.h,cellWidth:slot.bounds.w/(slot.footprint?.cols||1),cellHeight:slot.bounds.h/(slot.footprint?.rows||1)})
       slot.qty=quantity.quantity==null?'':String(quantity.quantity)
       slot.quantityRaw=quantity.raw
       slot.quantityConfidence=quantity.confidence
