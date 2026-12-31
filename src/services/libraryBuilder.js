@@ -24,32 +24,45 @@ function regionVariance(image, rect) {
   return Math.max(0, sumSq / count - mean * mean) + saturation / count * 2
 }
 function hasArtwork(image, rect) { return regionVariance(image, rect) > 22 }
-function seamStrength(image, a, b, axis) {
+function median(values) {
+  if (!values.length) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+function seamArtworkCoverage(image, a, b, axis, grid) {
   const { data, width, height } = image
   const vertical = axis === 'vertical'
   const start = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
   const end = vertical ? Math.min(a.y + a.h, b.y + b.h) : Math.min(a.x + a.w, b.x + b.w)
-  let total = 0, continuous = 0, count = 0
-  // Compare the artwork just inside each cell, skipping the one-pixel grid
-  // separator. A dark separator alone is not evidence that one item spans it.
-  for (let p = start + (end - start) * .2; p < start + (end - start) * .8; p += 2) {
-    const ax = vertical ? a.x + a.w - 3 : Math.round(p)
-    const ay = vertical ? Math.round(p) : a.y + a.h - 3
-    const bx = vertical ? b.x + 2 : Math.round(p)
-    const by = vertical ? Math.round(p) : b.y + 2
-    if (ax < 0 || ay < 0 || bx < 0 || by < 0 || ax >= width || bx >= width || ay >= height || by >= height) continue
-    const ai = (ay * width + ax) * 4, bi = (by * width + bx) * 4
-    const distance = (Math.abs(data[ai] - data[bi]) + Math.abs(data[ai + 1] - data[bi + 1]) + Math.abs(data[ai + 2] - data[bi + 2])) / 3
-    total += distance
-    if (distance < 24) continuous++
+  const linePositions = vertical
+    ? Array.from({ length: 11 }, (_, i) => 43 + i * 44)
+    : Array.from({ length: 4 }, (_, i) => 43 + i * 44)
+  let covered = 0, count = 0
+  // A true multi-cell graphic paints over the grid separator where its
+  // artwork crosses it. Transparent padding leaves the separator visible.
+  // Estimate the normal separator colour from the other grid lines at the
+  // same scan position, so this works with both light and dark UI themes.
+  for (let p = start + (end - start) * .12; p < start + (end - start) * .88; p += 1) {
+    const along = Math.round(p)
+    const seamX = vertical ? a.x + a.w : along
+    const seamY = vertical ? along : a.y + a.h
+    if (seamX < 0 || seamY < 0 || seamX >= width || seamY >= height) continue
+    const references = linePositions
+      .map(pos => {
+        const x = vertical ? pos : along
+        const y = vertical ? along : pos
+        if (x < 0 || y < 0 || x >= width || y >= height) return null
+        const i = (y * width + x) * 4
+        return .299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]
+      })
+      .filter(value => value !== null)
+    if (!references.length) continue
+    const i = (seamY * width + seamX) * 4
+    const actual = .299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]
+    if (Math.abs(actual - median(references)) > 26) covered++
     count++
   }
-  if (!count) return 255
-  const meanDifference = total / count
-  const continuity = continuous / count
-  // Be deliberately conservative: false multi-cell footprints are worse than
-  // leaving a true multi-cell item split for manual review.
-  return meanDifference < 18 && continuity >= .82 ? meanDifference : 255
+  return count ? covered / count : 0
 }
 function mergeOccupiedCells(image, grid) {
   const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
@@ -69,7 +82,7 @@ function mergeOccupiedCells(image, grid) {
         const next = byKey.get(key)
         // Adjacent occupied cells are merged only when the internal cell seam
         // is visually absent/obscured, as it is beneath a multi-cell item.
-        if (seamStrength(image, cell, next, axis) < 23) {
+        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .28) {
           remaining.delete(key); queue.push(next)
         }
       }
