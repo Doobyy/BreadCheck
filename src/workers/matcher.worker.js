@@ -175,8 +175,10 @@ function getCacheKey(manifest,cells){
 async function prepareTemplates(manifest,cells=[]){
   const cacheKey=getCacheKey(manifest,cells)
   if(cacheKey===preparedCacheKey)return preparedCache
-  const averageWidth=cells.length?cells.reduce((sum,cell)=>sum+cell.w,0)/cells.length:64
-  const averageHeight=cells.length?cells.reduce((sum,cell)=>sum+cell.h,0)/cells.length:64
+  const singleCells=cells.filter(cell=>(cell.footprint?.cols||1)===1&&(cell.footprint?.rows||1)===1)
+  const scaleCells=singleCells.length?singleCells:cells
+  const averageWidth=scaleCells.length?scaleCells.reduce((sum,cell)=>sum+cell.w,0)/scaleCells.length:64
+  const averageHeight=scaleCells.length?scaleCells.reduce((sum,cell)=>sum+cell.h,0)/scaleCells.length:64
   const targetWidth=Math.max(12,Math.round(averageWidth*.76)),targetHeight=Math.max(12,Math.round(averageHeight*.76))
   const prepared=await mapLimit(manifest,8,async item=>{
     let pixels=await templatePixels(item)
@@ -234,8 +236,8 @@ function matchCell(data,width,height,cell,index,groups,threshold,margin,settings
   // Never publish an unverified candidate as an identified stash item.
   // A rejected guess is more harmful than an unrecognized cell in a valuation tool.
   const topCandidates=ranked.slice(0,5).map(candidate=>({name:candidate.item.name||candidate.item.id,itemId:candidate.item.itemId||candidate.item.id,score:candidate.score,sourceType:candidate.item.sourceType||'unknown',romanNumeralGroup:candidate.item.romanNumeralGroup||null,tier:candidate.item.tier||null}));
-  if(!gate.accepted||requiresReview||best.score<settingsCandidateFloor)return {cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,candidateName:selected.item.name||selected.item.id,candidateItemId:selected.item.itemId||selected.item.id,score:best.score,secondScore:second,margin:gate.margin,topCandidates,status:'review',tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0,romanNumeralGroup:family||null}
-  return {itemId:selected.item.itemId||selected.item.id,name:selected.item.name||selected.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:'accepted',sourceType:selected.item.sourceType||'library-native-scale',romanNumeralGroup:family||null,tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0}
+  if(!gate.accepted||requiresReview||best.score<settingsCandidateFloor)return {cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,candidateName:selected.item.name||selected.item.id,candidateItemId:selected.item.itemId||selected.item.id,score:best.score,secondScore:second,margin:gate.margin,topCandidates,status:'review',footprint:{cols:best.item.footprintCols||1,rows:best.item.footprintRows||1},tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0,romanNumeralGroup:family||null}
+  return {itemId:selected.item.itemId||selected.item.id,name:selected.item.name||selected.item.id,cellIndex:Number.isInteger(cell.cellIndex)?cell.cellIndex:index,score:best.score,margin:gate.margin,status:'accepted',footprint:{cols:selected.item.footprintCols||1,rows:selected.item.footprintRows||1},sourceType:selected.item.sourceType||'library-native-scale',romanNumeralGroup:family||null,tier:tierResult?.label||'Unknown',tierConfidence:tierResult?.confidence||0}
 }
 async function detect(imageData,manifest=[],cells=[],settings={}){
   const {width,height,data}=imageData
