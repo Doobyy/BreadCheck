@@ -53,3 +53,5 @@
 /* Direct, calibrated monitor capture for the developer library workshop */
 .dev-screen-capture{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 22px;border-bottom:1px solid #293947;background:#0d1822}
 .dev-screen-capture>div:first-child{display:flex;flex-direction:column;gap:5px}.dev-screen-capture b{font:10px 'DM Mono';letter-spacing:.1em;color:#e2bd80}.dev-screen-capture small{font-size:10px;letter-spacing:0;color:#8293a1}.dev-screen-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.dev-capture-video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+
+.dev-footprint-warning{display:block;padding:7px 8px;border:1px solid #805b43;background:#241912;color:#e2a47a;font:9px 'DM Mono';letter-spacing:.06em}
