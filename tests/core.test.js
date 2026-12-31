@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier } from '../src/workers/matcher.worker.js'
+import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier, getTemplatePatchRect } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
 import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds, resolveExistingLibraryMatch } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
@@ -90,6 +90,15 @@ assert.deepEqual({ w: standardCropRect.w, h: standardCropRect.h }, { w: 37, h: 2
 assert.deepEqual({ w: tabletCropRect.w, h: tabletCropRect.h }, { w: 23, h: 26 })
 const tabletFit = aspectFitRect(tabletCropRect.w, tabletCropRect.h, 9, 8)
 assert.ok(Math.abs(tabletFit.w / tabletFit.h - 23 / 26) < 1e-9, 'tablet fingerprints must preserve the cropped aspect ratio')
+
+const tabletCell = { x: 100, y: 200, w: 43, h: 43 }
+assert.deepEqual(getTemplatePatchRect(tabletCell, 23, 26, 'curated-library'), { x: 103, y: 214, w: 23, h: 26 },
+  'right-trimmed Tablet crops must retain the Library Builder top-left crop anchor')
+assert.deepEqual(getTemplatePatchRect(tabletCell, 37, 26, 'curated-library'), { x: 103, y: 214, w: 37, h: 26 },
+  'standard curated crops must use the same fixed crop origin')
+assert.deepEqual(getTemplatePatchRect(tabletCell, 23, 26, 'user-sample'), { x: 110, y: 208, w: 23, h: 26 },
+  'manually supplied samples remain center-aligned')
+
 const ranked = rankTemplateCandidates([
   { item: { itemId: 'a', name: 'A' }, vector: [1, 0] },
   { item: { itemId: 'a', name: 'A second sample' }, vector: [.99, .01] },
