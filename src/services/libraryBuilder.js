@@ -172,10 +172,10 @@ function loadImage(source) {
 export async function makeRecognitionCrop(source, bounds) {
   const image = await loadImage(source)
   const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
-  const sourceX = bounds.x + 3 * cols
-  const sourceY = bounds.y + 14 * rows
-  const sourceW = Math.max(1, bounds.w - 7 * cols + 1)
-  const sourceH = Math.max(1, bounds.h - 18 * rows + 1)
+  const sourceX = bounds.x + 3
+  const sourceY = bounds.y + 14
+  const sourceW = Math.max(1, bounds.w - 6 - (cols - 1))
+  const sourceH = Math.max(1, bounds.h - 17 - (rows - 1))
   const canvas = document.createElement('canvas')
   canvas.width = 40 * cols
   canvas.height = 29 * rows
