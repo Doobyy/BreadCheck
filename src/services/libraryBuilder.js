@@ -160,6 +160,9 @@ function loadImage(source) {
   imagePromises.set(source, pending)
   return pending
 }
+export function isTabletLibraryCategory(category) {
+  return category === 'Tablet' || category === 'UniqueTablets' || category === 'PrecursorTablets'
+}
 export function getRecognitionCropRect(bounds, { rightInset = 3 } = {}) {
   const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
   return {
