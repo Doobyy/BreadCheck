@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getBuilderRecords, saveBuilderRecord, saveBuilderRecords } from '../services/db'
-import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance, getFootprintBounds } from '../services/libraryBuilder'
+import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance, getFootprintBounds, resolveExistingLibraryMatch } from '../services/libraryBuilder'
 import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/economy'
 
 const uid = () => crypto.randomUUID()
@@ -153,16 +153,9 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
             )
           }))
           .sort((a, b) => a.distance - b.distance)
-        const bestMatch = matches[0]
-        // Ignore is a reusable library decision: propagate it to same-footprint
-        // samples within the suggestion threshold, not just near-perfect matches.
-        const priorIgnore = bestMatch && bestMatch.distance <= 10 && bestMatch.record.classification === 'ignore'
-          ? bestMatch
-          : null
-        // Only auto-link identities at the stricter threshold. Weaker non-ignore
-        // matches remain suggestions for manual review.
-        const confidentMatch = bestMatch && bestMatch.distance <= 4 ? bestMatch : null
-        const suggestedMatch = !priorIgnore && !confidentMatch && bestMatch && bestMatch.distance <= 10 ? bestMatch : null
+        // Duplicate samples of one identity do not compete with one another;
+        // a close second distinct identity prevents an unsafe automatic link.
+        const { bestMatch, priorIgnore, confidentMatch, suggestedMatch } = resolveExistingLibraryMatch(matches)
         const priorIdentity = confidentMatch && confidentMatch.record.classification !== 'ignore' ? confidentMatch : null
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
