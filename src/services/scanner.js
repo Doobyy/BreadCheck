@@ -36,20 +36,32 @@ export async function readScreenshotPixels(source) {
   const context=canvas.getContext('2d',{willReadFrequently:true}); context.drawImage(image,0,0)
   return context.getImageData(0,0,canvas.width,canvas.height)
 }
-export function buildRecognitionManifest(items,samples) {
+export function buildRecognitionManifest(items,samples,libraryRecords=[]) {
   const enabled=new Map(items.filter(item=>item.settings?.enabled!==false).map(item=>[item.id,item]))
-  return samples.filter(sample=>enabled.has(sample.itemId)&&(sample.recognitionImage||sample.originalImage)).map(sample=>{
+  const samplesManifest=samples.filter(sample=>enabled.has(sample.itemId)&&(sample.recognitionImage||sample.originalImage)).map(sample=>{
     const item=enabled.get(sample.itemId)
     return {id:sample.id,itemId:item.id,name:item.name,dataUrl:sample.recognitionImage||sample.originalImage,sourceType:'user-sample',variant:item.variant||'',romanNumeralGroup:item.romanNumeralGroup||null}
-  }).concat(items.filter(item => item.settings?.enabled !== false && item.ninjaIcon).map(item => ({
-    id: `ninja:${item.id}`,
-    itemId: item.id,
-    name: item.name,
-    icon: `${import.meta.env?.VITE_MARKET_WORKER_URL || 'https://breadcheck-poe2-market.paperpandastacks.workers.dev'}/api/image?url=${encodeURIComponent(item.ninjaIcon)}`,
-    sourceType: 'poe.ninja-cdn',
-    variant: item.variant || '',
-    tier: item.recognitionTier || (item.variant ? (/perfect|\biii\b|tier\s*3/i.test(item.variant)?3:/greater|\bii\b|tier\s*2/i.test(item.variant)?2:null) : 1),
-    romanNumeralGroup: item.romanNumeralGroup || `${item.marketLink?.type || item.category}:${item.baseType || item.marketLink?.baseType || item.name}`
+  })
+  const resolveLibraryItem=record=>{
+    const identity=record.identity||{}
+    if(record.classification==='ignore'||identity.type==='ignore')return null
+    let item=null
+    if(identity.type==='ninja') item=items.find(candidate=>candidate.settings?.enabled!==false&&candidate.marketLink?.itemId&&candidate.marketLink.itemId===identity.itemId)
+    if(!item&&identity.type==='custom') item=items.find(candidate=>candidate.settings?.enabled!==false&&candidate.name?.trim().toLowerCase()===String(identity.name||'').trim().toLowerCase()&&(!identity.variant||candidate.variant===identity.variant))
+    if(!item&&identity.name) item=items.find(candidate=>candidate.settings?.enabled!==false&&candidate.name?.trim().toLowerCase()===String(identity.name).trim().toLowerCase()&&(!identity.variant||candidate.variant===identity.variant))
+    if(!item&&identity.itemId) item=items.find(candidate=>candidate.settings?.enabled!==false&&candidate.marketLink?.itemId===identity.itemId)
+    return item||null
+  }
+  const curated=libraryRecords.filter(record=>record.crop&&record.identity&&record.footprintStatus==='confirmed'&&(record.footprint?.cols||1)===1&&(record.footprint?.rows||1)===1).flatMap(record=>{
+    const item=resolveLibraryItem(record)
+    return item?[{id:`curated:${record.id}`,itemId:item.id,name:item.name,dataUrl:record.crop,sourceType:'curated-library',variant:item.variant||record.identity.variant||'',romanNumeralGroup:item.romanNumeralGroup||null}]:[]
+  })
+  return [...samplesManifest,...curated].concat(items.filter(item=>item.settings?.enabled!==false&&item.ninjaIcon).map(item=>({
+    id:`ninja:${item.id}`,itemId:item.id,name:item.name,
+    icon:`${import.meta.env?.VITE_MARKET_WORKER_URL||'https://breadcheck-poe2-market.paperpandastacks.workers.dev'}/api/image?url=${encodeURIComponent(item.ninjaIcon)}`,
+    sourceType:'poe.ninja-cdn',variant:item.variant||'',
+    tier:item.recognitionTier||(item.variant?(/perfect|\\biii\\b|tier\\s*3/i.test(item.variant)?3:/greater|\\bii\\b|tier\\s*2/i.test(item.variant)?2:null):1),
+    romanNumeralGroup:item.romanNumeralGroup||`${item.marketLink?.type||item.category}:${item.baseType||item.marketLink?.baseType||item.name}`
   })))
 }
 function axisEdgeProfile(imageData,axis,crossStart,crossEnd) {
@@ -147,9 +159,9 @@ export function assignDetectionsToGrid(imageData,detections,grid) {
   }
   return slots
 }
-export async function recognizeStash({image,items,samples,onProgress}={}) {
+export async function recognizeStash({image,items,samples,libraryRecords=[],onProgress}={}) {
   if(!image)throw new Error('Load a stash screenshot first.')
-  const manifest=buildRecognitionManifest(items||[],samples||[])
+  const manifest=buildRecognitionManifest(items||[],samples||[],libraryRecords||[])
   if(!manifest.length)throw new Error('No saved recognition samples found. Add and save an image crop to a Library item first.')
   onProgress?.('Finding stash grid lines…')
   const imageData=await readScreenshotPixels(image),grid=detectStashGrid(imageData)
@@ -159,5 +171,23 @@ export async function recognizeStash({image,items,samples,onProgress}={}) {
   onProgress?.(`Matching ${occupiedCells.length} occupied cells against the Library…`)
   const result=await runMatcher({type:'detect',imageData,manifest,cells:occupiedCells,settings:{cdnThreshold:.90,minMargin:.12,minCandidateScore:.60}})
   const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
-  return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
+  // Quantity is read from the original screenshot, never from the cropped
+  // library artwork. Run it only for cells with a recognized identity.
+  const { readStackQuantity } = await import('./stackQuantity.js')
+  await Promise.all(slots.filter(slot=>slot.itemId).map(async slot=>{
+    try {
+      const quantity=await readStackQuantity(image,{x:slot.bounds.x,y:slot.bounds.y,w:slot.bounds.w,h:slot.bounds.h})
+      slot.qty=quantity.quantity==null?'':String(quantity.quantity)
+      slot.quantityRaw=quantity.raw
+      slot.quantityConfidence=quantity.confidence
+      slot.quantityStatus=quantity.status
+    } catch(error) {
+      slot.qty=''
+      slot.quantityRaw=''
+      slot.quantityConfidence=0
+      slot.quantityStatus='error'
+      slot.quantityError=error.message||'Quantity OCR unavailable'
+    }
+  }))
+  return {slots,grid:{cols:grid.cols,rows:grid.rows,xLines:grid.xLines,yLines:grid.yLines,confidenceX:grid.confidenceX,confidenceY:grid.confidenceY},matchCount:slots.filter(s=>s.itemId).length,quantityReadCount:slots.filter(s=>s.quantityStatus==='read').length,warning:result.warning,imageWidth:imageData.width,imageHeight:imageData.height}
 }
