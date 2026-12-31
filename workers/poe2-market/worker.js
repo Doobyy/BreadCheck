@@ -45,30 +45,6 @@ export default {
         });
       }
 
-      if (url.pathname === "/api/image") {
-        const raw = url.searchParams.get("url") || "";
-        let imageUrl;
-        try { imageUrl = new URL(raw); } catch { return json({ ok: false, error: "invalid_image_url" }, 400); }
-        if (imageUrl.protocol !== "https:" || imageUrl.hostname !== "assets.poe.ninja" || !imageUrl.pathname.startsWith("/poe2/items/")) {
-          return json({ ok: false, error: "image_host_not_allowed" }, 400);
-        }
-        const upstream = await fetch(imageUrl.toString(), {
-          headers: { "User-Agent": USER_AGENT, "Referer": "https://poe.ninja/", "Accept": "image/avif,image/webp,image/*,*/*" }
-        });
-        if (!upstream.ok) return json({ ok: false, error: "image_upstream_failed", status: upstream.status }, 502);
-        const contentType = upstream.headers.get("Content-Type") || "application/octet-stream";
-        if (!contentType.startsWith("image/")) return json({ ok: false, error: "invalid_image_content_type" }, 502);
-        const headers = new Headers({
-          "Access-Control-Allow-Origin": "*",
-          "Cache-Control": "public, max-age=86400, s-maxage=604800",
-          "Content-Type": contentType,
-          "X-Content-Type-Options": "nosniff"
-        });
-        const length = upstream.headers.get("Content-Length");
-        if (length) headers.set("Content-Length", length);
-        return new Response(upstream.body, { status: 200, headers });
-      }
-
       if (url.pathname === "/api/leagues") {
         const data = await fetchJson(`${API_BASE}/leagues`);
         return json({ ok: true, data: normalizeLeagues(data), _meta: { source: "upstream", cached: false } });
