@@ -27,7 +27,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const [search, setSearch] = useState({})
   const [showSaved, setShowSaved] = useState(false)
   const [filter, setFilter] = useState('all')
-  const [reviewFilter, setReviewFilter] = useState('all')
+  const [reviewTab, setReviewTab] = useState('all')
   const [cellGroups, setCellGroups] = useState({})
   const [activeCellGroup, setActiveCellGroup] = useState(1)
   const CELL_GROUP_COLORS = ['#45bd78','#df5656','#4c91df','#d6a342','#ad75df','#39b9bd','#df7dba','#9ba8b5']
@@ -282,7 +282,11 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setSaved(current => current.filter(item => item.id !== id))
   }
   const visibleSaved = useMemo(() => saved.filter(record => filter === 'all' || record.classification === filter), [saved, filter])
-  const reviewRecords = useMemo(() => records.filter(record => !record.absorbedBy && (reviewFilter === 'all' || (reviewFilter === 'unknown' ? record.classification === 'unclassified' : record.classification !== 'unclassified'))), [records, reviewFilter])
+  const needsAttention = record => record.classification === 'unclassified' || record.footprintStatus !== 'confirmed' || Boolean(record.suggestedRecordId)
+  const activeRecords = records.filter(record => !record.absorbedBy)
+  const attentionCount = activeRecords.filter(needsAttention).length
+  const categorizedCount = activeRecords.length - attentionCount
+  const reviewRecords = useMemo(() => activeRecords.filter(record => reviewTab === 'all' || (reviewTab === 'attention' ? needsAttention(record) : !needsAttention(record))), [records, reviewTab])
   return <section className="dev-workshop">
     <div className="eyebrow">/ DEVELOPER ONLY · LIBRARY WORKSHOP</div>
     <div className="panel">
@@ -345,8 +349,13 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         </div>
       </div>
       {records.length > 0 && <div className="dev-review">
-        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => !record.absorbedBy && record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Use the grid overlay above the screenshot to paint cells belonging to the same multi-cell item. Each colour is a separate item; unpainted cells stay independent. Artwork similarity never decides ownership.</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
-        <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className="dev-crop-card" key={record.id}>
+        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => !record.absorbedBy && record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Use the grid overlay above the screenshot to paint cells belonging to the same multi-cell item. Each colour is a separate item; unpainted cells stay independent. Artwork similarity never decides ownership.</small></div><div className="toolbar"><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
+        <div className="dev-review-tabs" role="tablist" aria-label="Review categories">
+          <button type="button" role="tab" aria-selected={reviewTab === 'all'} className={reviewTab === 'all' ? 'active' : ''} onClick={() => setReviewTab('all')}>ALL ITEMS <span>{activeRecords.length}</span></button>
+          <button type="button" role="tab" aria-selected={reviewTab === 'attention'} className={reviewTab === 'attention' ? 'active attention' : 'attention'} onClick={() => setReviewTab('attention')}>NEEDS ATTENTION <span>{attentionCount}</span></button>
+          <button type="button" role="tab" aria-selected={reviewTab === 'categorized'} className={reviewTab === 'categorized' ? 'active' : ''} onClick={() => setReviewTab('categorized')}>CATEGORIZED <span>{categorizedCount}</span></button>
+        </div>
+        <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className={`dev-crop-card ${needsAttention(record) ? 'needs-attention' : 'is-categorized'}`} key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprintStatus !== 'confirmed' ? 'UNRESOLVED' : record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : `${record.footprint.cols}×${record.footprint.rows}`}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
           <div className="dev-crop-meta"><small>{record.bounds.row !== undefined ? `GRID CELL ${record.bounds.col + 1},${record.bounds.row + 1} · ` : ''}{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
