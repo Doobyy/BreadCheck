@@ -146,7 +146,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         const priorIdentity = confidentMatch && !priorIgnore ? confidentMatch : null
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
-          footprintStatus: mode === 'stash' ? (bounds.manualGroup ? 'confirmed' : 'unresolved') : 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
+          footprintStatus: 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
           crop, fingerprint, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
           ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
