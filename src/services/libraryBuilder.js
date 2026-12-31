@@ -67,8 +67,6 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
     if (!references.length) continue
     const baseline = [0, 1, 2].map(channel => median(references.map(rgb => rgb[channel])))
     const borderDistance = Math.hypot(center[0] - baseline[0], center[1] - baseline[1], center[2] - baseline[2])
-    const beforeDistance = Math.hypot(center[0] - before[0], center[1] - before[1], center[2] - before[2])
-    const afterDistance = Math.hypot(center[0] - after[0], center[1] - after[1], center[2] - after[2])
     const redGlow = center[0] > 105 && center[0] > center[1] * 1.35 && center[0] > center[2] * 1.35 && (center[0] - Math.max(center[1], center[2])) > 45
     // The two artwork pixels beside a real seam can legitimately have
     // different colours (especially on detailed equipment art). Requiring
