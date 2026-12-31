@@ -55,18 +55,12 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
     const along = Math.round(p)
     const x = vertical ? seamX : along
     const y = vertical ? along : seamY
-    const beforeX = vertical ? x - 1 : x
-    const beforeY = vertical ? y : y - 1
-    const afterX = vertical ? x + 1 : x
-    const afterY = vertical ? y : y + 1
-    if ([x, beforeX, afterX].some(px => px < 0 || px >= width) || [y, beforeY, afterY].some(py => py < 0 || py >= height)) continue
+    if (x < 0 || x >= width || y < 0 || y >= height) continue
     const pixel = (px, py) => {
       const i = (py * width + px) * 4
       return [data[i], data[i + 1], data[i + 2]]
     }
     const center = pixel(x, y)
-    const before = pixel(beforeX, beforeY)
-    const after = pixel(afterX, afterY)
     const references = linePositions
       .filter(pos => pos !== (vertical ? seamX : seamY))
       .map(pos => pixel(vertical ? pos : along, vertical ? along : pos))
@@ -110,9 +104,8 @@ function mergeOccupiedCells(image, grid) {
         const key = `${cell.row + dr}:${cell.col + dc}`
         if (!remaining.has(key)) continue
         const next = byKey.get(key)
-        // Keep the threshold high enough to reject ordinary adjacent icons,
-        // but allow genuine graphics whose transparent padding leaves part
-        // of the internal seam visible (notably 2x2 equipment artwork).
+        // A sustained border interruption is required, while allowing
+        // detailed multi-cell artwork to vary in colour across the seam.
         if (seamArtworkCoverage(image, cell, next, axis, grid) >= .35) {
           remaining.delete(key); queue.push(next)
         }
