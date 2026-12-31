@@ -122,6 +122,19 @@ assert.equal(manifest[0].sourceType, 'user-sample')
 assert.equal(manifest[1].sourceType, 'poe.ninja-cdn')
 assert.equal(manifest[1].tier, 2)
 assert.equal(manifest[1].requiresVariantReview, undefined)
+const curatedTabletManifest = buildRecognitionManifest([], [], [{
+  id: 'freedom-library-record',
+  classification: 'ninja',
+  footprintStatus: 'confirmed',
+  crop: 'data:image/png;base64,AA==',
+  footprint: { cols: 1, rows: 1 },
+  identity: { type: 'ninja', category: 'UniqueTablets', itemId: '406', name: 'Freedom of Faith', variant: '', baseType: 'Ritual Tablet' }
+}])
+assert.equal(curatedTabletManifest.length, 1, 'stash-category Ninja identities must enter the scanner without an exchange catalogue item')
+assert.equal(curatedTabletManifest[0].name, 'Freedom of Faith')
+assert.equal(curatedTabletManifest[0].itemId, 'curated:406', 'curated scanner ID must match App synthetic identity ID')
+assert.equal(curatedTabletManifest[0].sourceType, 'curated-library')
+
 const syntheticProfile = new Float32Array(250)
 for (let i = 0; i < 13; i++) syntheticProfile[20 + i * 15] = 20
 const detectedLines = detectAxisGridLines(syntheticProfile, 13, 15, 15)
