@@ -282,7 +282,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setSaved(current => current.filter(item => item.id !== id))
   }
   const visibleSaved = useMemo(() => saved.filter(record => filter === 'all' || record.classification === filter), [saved, filter])
-  const needsAttention = record => record.classification === 'unclassified' || record.footprintStatus !== 'confirmed' || Boolean(record.suggestedRecordId)
+  const needsAttention = record => record.classification === 'unclassified' || record.footprintStatus !== 'confirmed'
   const activeRecords = records.filter(record => !record.absorbedBy)
   const attentionCount = activeRecords.filter(needsAttention).length
   const categorizedCount = activeRecords.length - attentionCount
