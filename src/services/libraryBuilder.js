@@ -87,7 +87,7 @@ function mergeOccupiedCells(image, grid) {
         const next = byKey.get(key)
         // Adjacent occupied cells are merged only when the internal cell seam
         // is visually absent/obscured, as it is beneath a multi-cell item.
-        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .28) {
+        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .84) {
           remaining.delete(key); queue.push(next)
         }
       }
