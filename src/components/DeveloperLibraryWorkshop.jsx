@@ -109,6 +109,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         const priorIdentity = confidentMatch && !priorIgnore ? confidentMatch : null
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
+          footprintStatus: mode === 'stash' ? 'unresolved' : 'confirmed', footprintSelection: '',
           crop, fingerprint, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
           ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
@@ -125,7 +126,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const autoLinked = next.filter(record => record.classification === 'linked').length
       const autoIgnored = next.filter(record => record.matchedIgnoreId).length
       const suggested = next.filter(record => record.suggestedRecordId && record.classification === 'unclassified').length
-      setNotice(`Found ${next.length} containers. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review; the rest are unknown.`)
+      setNotice(`Found ${next.length} occupied cells. Every crop starts as an atomic 1×1 candidate; confirm its actual footprint before saving. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -145,6 +146,30 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     patch(record.id, { classification, ninjaType: classification === 'ninja' ? (record.ninjaType || 'Currency') : '', ninjaId: '', ninjaName: '', customName: '', customVariant: '', customCategory: 'Other', manualPrice: '', manualCurrency: 'divine', linkedIdentity: classification === 'linked' ? (record.linkedIdentity || record.suggestedIdentity || null) : null })
     if (classification === 'ninja') loadMarket(record.ninjaType || 'Currency')
   }
+  async function chooseFootprint(record, value) {
+    const [cols, rows] = value.split('x').map(Number)
+    const original = record.bounds
+    if (Number.isInteger(original.row) && Number.isInteger(original.col)) {
+      if (original.col + cols > 12 || original.row + rows > 5) {
+        setNotice('That footprint extends beyond the stash grid. Choose a smaller footprint or another starting cell.')
+        return
+      }
+    }
+    const pitchX = 44, pitchY = 44
+    const bounds = {
+      ...original,
+      w: cols * pitchX - 1,
+      h: rows * pitchY - 1,
+      footprint: { cols, rows }
+    }
+    const crop = await makeRecognitionCrop(screenshot, bounds)
+    const fingerprint = await fingerprintImage(crop)
+    patch(record.id, {
+      bounds, footprint: { cols, rows }, footprintStatus: 'confirmed',
+      footprintSelection: value, crop, fingerprint
+    })
+    setNotice(`Confirmed ${cols}×${rows} footprint for crop #${records.findIndex(item => item.id === record.id) + 1}. Other atomic cells in that region remain separate review entries and should be ignored if they are fragments of this item.`)
+  }
   async function chooseCustomCategory(record, category) {
     const defaults = category === 'Tablet' ? { customName: 'Tablet', customVariant: '' } : category === 'Waystone' ? { customName: 'Waystone', customVariant: 'Tier 1' } : { customName: '', customVariant: '' }
     const crop = await makeRecognitionCrop(screenshot, record.bounds, { rightInset: category === 'Tablet' ? 17 : 3 })
@@ -160,8 +185,8 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     if (option) patch(record.id, { ninjaId: String(option.id), ninjaName: option.name, ninjaVariant: option.variant || '', ninjaBaseType: option.baseType || option.name, ninjaDetailsId: option.detailsId || '' })
   }
   async function saveBatch() {
-    const ready = records.filter(record => record.classification !== 'unclassified')
-    if (!ready.length) { setNotice('Classify at least one crop before saving.'); return }
+    const ready = records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed')
+    if (!ready.length) { setNotice('Classify a crop and explicitly confirm its footprint before saving. Unconfirmed crops remain in the review queue.'); return }
     const payload = ready.map(record => ({
       ...record, savedAt: Date.now(),
       identity: record.classification === 'linked'
@@ -177,7 +202,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     await saveBuilderRecords(payload)
     setSaved(current => [...payload, ...current])
     setRecords(current => current.filter(record => !ready.some(item => item.id === record.id)))
-    setNotice(`Saved ${payload.length} library workshop records locally. Unclassified crops remain in the review queue.`)
+    setNotice(`Saved ${payload.length} verified library records locally. Unclassified or footprint-unconfirmed crops remain in the review queue.`)
   }
   async function updateSaved(record, changes) {
     const next = { ...record, ...changes, updatedAt: Date.now() }
@@ -225,11 +250,13 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         </div>
       </div>
       {records.length > 0 && <div className="dev-review">
-        <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>{records.filter(record => record.classification !== 'unclassified').length} recognized / classified · {records.filter(record => record.classification === 'unclassified').length} unknowns to categorize</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE CLASSIFIED ({records.filter(record => record.classification !== 'unclassified').length})</button></div></div>
+        <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>{records.filter(record => record.classification !== 'unclassified').length} recognized / classified · {records.filter(record => record.classification === 'unclassified').length} unknowns to categorize</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
         <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className="dev-crop-card" key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'UNKNOWN'}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
-          <div className="dev-crop-meta"><small>{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
+          <div className="dev-crop-meta"><small>{record.bounds.row !== undefined ? `GRID CELL ${record.bounds.col + 1},${record.bounds.row + 1} · ` : ''}{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
+          {mode === 'stash' && <label>CONFIRM ITEM FOOTPRINT<select value={record.footprintSelection || ''} onChange={event => chooseFootprint(record, event.target.value)}><option value="">Unconfirmed · choose footprint…</option>{['1x1','2x1','3x1','1x2','1x3','2x2'].map(value => <option key={value} value={value}>{value.replace('x','×')}</option>)}</select></label>}
+          {record.footprintStatus !== 'confirmed' && <small className="dev-footprint-warning">UNVERIFIED FOOTPRINT · CANNOT ENTER LIBRARY</small>}
           <label>CLASSIFICATION<select value={record.classification} onChange={event => chooseType(record, event.target.value)}>{TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
           {(record.classification === 'linked' || record.suggestedRecordId) && <div className="dev-classify-fields"><small>{record.classification === 'linked' ? `Matched existing identity (visual distance ${record.matchDistance}).` : `Possible existing match (visual distance ${record.matchDistance}); confirm before linking.`}</small><select value={record.linkedIdentity ? JSON.stringify(record.linkedIdentity) : ''} onChange={event => { const identity = JSON.parse(event.target.value); patch(record.id, { classification: 'linked', linkedIdentity: identity, matchedRecordId: record.suggestedRecordId || record.matchedRecordId }) }}><option value="">Choose existing identity…</option>{[...new Map(saved.filter(item => item.identity && item.classification !== 'ignore').map(item => [JSON.stringify(item.identity), item.identity])).values()].map(identity => <option key={JSON.stringify(identity)} value={JSON.stringify(identity)}>{identity.name || identity.itemId || 'Unnamed identity'}{identity.variant ? ` · ${identity.variant}` : ''}</option>)}</select><small>Currently linked to: {record.linkedIdentity?.name || record.linkedIdentity?.itemId || 'Not linked'}</small></div>}
           {record.classification === 'ninja' && <div className="dev-classify-fields">
