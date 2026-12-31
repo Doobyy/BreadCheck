@@ -74,10 +74,10 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
     // icons often create a strong colour/texture discontinuity at this point.
     const crossSeamDistance = Math.hypot(before[0] - after[0], before[1] - after[1], before[2] - after[2])
     const redGlow = center[0] > 105 && center[0] > center[1] * 1.35 && center[0] > center[2] * 1.35 && (center[0] - Math.max(center[1], center[2])) > 45
-    // Require both a border interruption and continuity of artwork across
-    // it. This avoids joining unrelated adjacent icons whose edge colours
-    // happen to make the one-pixel separator look interrupted.
-    const isBorderBreak = !redGlow && borderDistance > 30 && crossSeamDistance < 105
+    // A real multi-cell sprite should continue across the separator with
+    // closely related pixels on either side. Keep this deliberately strict:
+    // similar-looking edges on two independent stack icons are not enough.
+    const isBorderBreak = !redGlow && borderDistance > 30 && crossSeamDistance < 55
     if (isBorderBreak) {
       broken++
       run++
@@ -89,7 +89,7 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
   const coverage = broken / count
   // A sustained interruption is the merge signal; an intact separator keeps
   // adjacent occupied cells independent, even when their icons touch visually.
-  return coverage >= .28 && longestRun >= 8 ? coverage : 0
+  return coverage >= .42 && longestRun >= 10 ? coverage : 0
 }
 function mergeOccupiedCells(image, grid) {
   const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
@@ -109,7 +109,7 @@ function mergeOccupiedCells(image, grid) {
         const next = byKey.get(key)
         // A sustained border interruption is required, while allowing
         // detailed multi-cell artwork to vary in colour across the seam.
-        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .35) {
+        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .42) {
           remaining.delete(key); queue.push(next)
         }
       }
