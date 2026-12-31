@@ -37,45 +37,58 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
   const maxCol = Math.max(...grid.cells.map(cell => cell.col))
   const maxRow = Math.max(...grid.cells.map(cell => cell.row))
   const linePositions = vertical
-    ? Array.from({ length: maxCol }, (_, col) => grid.cells.find(cell => cell.row === 0 && cell.col === col).x + grid.cells.find(cell => cell.row === 0 && cell.col === col).w)
-    : Array.from({ length: maxRow }, (_, row) => grid.cells.find(cell => cell.col === 0 && cell.row === row).y + grid.cells.find(cell => cell.col === 0 && cell.row === row).h)
-  let covered = 0, count = 0, run = 0, longestRun = 0
-  // A real multi-cell icon should obscure a coherent stretch of the shared
-  // separator, not merely produce scattered bright pixels like text/scrolls.
-  for (let p = start + (end - start) * .12; p < start + (end - start) * .88; p += 1) {
+    ? Array.from({ length: maxCol }, (_, col) => {
+        const cell = grid.cells.find(item => item.row === 0 && item.col === col)
+        return cell.x + cell.w
+      })
+    : Array.from({ length: maxRow }, (_, row) => {
+        const cell = grid.cells.find(item => item.col === 0 && item.row === row)
+        return cell.y + cell.h
+      })
+  const seamX = vertical ? Math.min(a.x + a.w, b.x + b.w) : null
+  const seamY = vertical ? null : Math.min(a.y + a.h, b.y + b.h)
+  let broken = 0, count = 0, run = 0, longestRun = 0
+  // Detect interruptions in the one-pixel grid border itself. A true break
+  // should differ from the normal separator colour AND visually continue the
+  // artwork on both sides of that separator.
+  for (let p = start + (end - start) * .08; p < start + (end - start) * .92; p += 1) {
     const along = Math.round(p)
-    // The shared separator is the smaller of the two adjacent cell edges;
-    // this remains correct when flood-fill visits a left/up neighbour.
-    const seamX = vertical ? Math.min(a.x + a.w, b.x + b.w) : along
-    const seamY = vertical ? along : Math.min(a.y + a.h, b.y + b.h)
-    if (seamX < 0 || seamY < 0 || seamX >= width || seamY >= height) continue
-    const references = linePositions.map(pos => {
-      const x = vertical ? pos : along
-      const y = vertical ? along : pos
-      if (x < 0 || y < 0 || x >= width || y >= height) return null
-      const i = (y * width + x) * 4
+    const x = vertical ? seamX : along
+    const y = vertical ? along : seamY
+    const beforeX = vertical ? x - 1 : x
+    const beforeY = vertical ? y : y - 1
+    const afterX = vertical ? x + 1 : x
+    const afterY = vertical ? y : y + 1
+    if ([x, beforeX, afterX].some(px => px < 0 || px >= width) || [y, beforeY, afterY].some(py => py < 0 || py >= height)) continue
+    const pixel = (px, py) => {
+      const i = (py * width + px) * 4
       return [data[i], data[i + 1], data[i + 2]]
-    }).filter(Boolean)
+    }
+    const center = pixel(x, y)
+    const before = pixel(beforeX, beforeY)
+    const after = pixel(afterX, afterY)
+    const references = linePositions
+      .filter(pos => pos !== (vertical ? seamX : seamY))
+      .map(pos => pixel(vertical ? pos : along, vertical ? along : pos))
     if (!references.length) continue
-    const i = (seamY * width + seamX) * 4
-    const red = data[i], green = data[i + 1], blue = data[i + 2]
     const baseline = [0, 1, 2].map(channel => median(references.map(rgb => rgb[channel])))
-    const rgbDistance = Math.hypot(red - baseline[0], green - baseline[1], blue - baseline[2])
-    const redGlow = red > 105 && red > green * 1.35 && red > blue * 1.35 && (red - Math.max(green, blue)) > 45
-    const isCovered = !redGlow && rgbDistance > 48
-    if (isCovered) {
-      covered++
+    const borderDistance = Math.hypot(center[0] - baseline[0], center[1] - baseline[1], center[2] - baseline[2])
+    const beforeDistance = Math.hypot(center[0] - before[0], center[1] - before[1], center[2] - before[2])
+    const afterDistance = Math.hypot(center[0] - after[0], center[1] - after[1], center[2] - after[2])
+    const redGlow = center[0] > 105 && center[0] > center[1] * 1.35 && center[0] > center[2] * 1.35 && (center[0] - Math.max(center[1], center[2])) > 45
+    const isBorderBreak = !redGlow && borderDistance > 42 && beforeDistance < 75 && afterDistance < 75
+    if (isBorderBreak) {
+      broken++
       run++
       longestRun = Math.max(longestRun, run)
     } else run = 0
     count++
   }
   if (!count) return 0
-  const coverage = covered / count
-  // Require both meaningful total coverage and a continuous run. This
-  // distinguishes a single icon whose artwork bridges a seam from text or
-  // isolated highlights on otherwise separate neighbouring currency icons.
-  return coverage >= .55 && longestRun >= 8 ? coverage : 0
+  const coverage = broken / count
+  // A sustained interruption is the merge signal; an intact separator keeps
+  // adjacent occupied cells independent, even when their icons touch visually.
+  return coverage >= .28 && longestRun >= 8 ? coverage : 0
 }
 function mergeOccupiedCells(image, grid) {
   const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
