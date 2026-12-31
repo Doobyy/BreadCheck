@@ -1,0 +1,158 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { getBuilderRecords, saveBuilderRecord, saveBuilderRecords } from '../services/db'
+import { detectLibraryContainers, makeRecognitionCrop } from '../services/libraryBuilder'
+import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/economy'
+
+const uid = () => crypto.randomUUID()
+const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file) })
+const TYPES = [{ value: 'unclassified', label: 'Unclassified' }, { value: 'ninja', label: 'PoE Ninja item' }, { value: 'custom', label: 'Custom item' }, { value: 'ignore', label: 'Ignore' }]
+export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
+  const fileRef = useRef(null)
+  const [screenshot, setScreenshot] = useState('')
+  const [mode, setMode] = useState('stash')
+  const [profile, setProfile] = useState('1920x900')
+  const [leagueName, setLeagueName] = useState(league)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('Paste or upload a stash screenshot, choose its layout, then analyze.')
+  const [records, setRecords] = useState([])
+  const [saved, setSaved] = useState([])
+  const [categories, setCategories] = useState({})
+  const [marketOptions, setMarketOptions] = useState({})
+  const [marketBusy, setMarketBusy] = useState({})
+  const [marketErrors, setMarketErrors] = useState({})
+  const [search, setSearch] = useState({})
+  const [showSaved, setShowSaved] = useState(false)
+  const [filter, setFilter] = useState('all')
+  useEffect(() => { getBuilderRecords().then(setSaved).catch(error => setNotice(error.message)) }, [])
+  useEffect(() => {
+    const onPaste = async event => {
+      const file = [...(event.clipboardData?.files || [])].find(item => item.type.startsWith('image/'))
+      if (file) { event.preventDefault(); await ingest(file) }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+  async function ingest(file) {
+    if (!file?.type.startsWith('image/')) return
+    const data = await readFile(file)
+    setScreenshot(data); setRecords([])
+    setNotice('Screenshot loaded. Choose the detection strategy and click Analyze.')
+  }
+  async function analyze() {
+    if (!screenshot || busy) return
+    setBusy(true); setRecords([]); setNotice('Detecting item containers and generating standardized crops…')
+    try {
+      const result = await detectLibraryContainers(screenshot, mode)
+      const next = await Promise.all(result.containers.map(async (bounds, index) => ({
+        id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
+        crop: await makeRecognitionCrop(screenshot, bounds), classification: 'unclassified',
+        profile, sourceImage: screenshot, sourceDimensions: { width: result.imageWidth, height: result.imageHeight },
+        layout: result.layout
+      })))
+      setRecords(next)
+      setNotice(`Found ${next.length} candidate containers using ${mode === 'stash' ? '5×12 grid + multi-cell grouping' : 'border-based detection'}. Every candidate is ready for review.`)
+      if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
+    } catch (error) { setNotice(error.message || 'Container detection failed.') }
+    finally { setBusy(false) }
+  }
+  async function loadMarket(type) {
+    if (marketOptions[type] || marketBusy[type]) return
+    setMarketBusy(current => ({ ...current, [type]: true }))
+    try {
+      const options = await loadPoeNinjaCategory({ league: leagueName || 'Standard', type })
+      setMarketOptions(current => ({ ...current, [type]: options }))
+      setMarketErrors(current => ({ ...current, [type]: '' }))
+    } catch (error) { setMarketErrors(current => ({ ...current, [type]: error.message || 'Could not load Ninja listings.' })) }
+    finally { setMarketBusy(current => ({ ...current, [type]: false })) }
+  }
+  function patch(id, changes) { setRecords(current => current.map(record => record.id === id ? { ...record, ...changes } : record)) }
+  function chooseType(record, classification) {
+    patch(record.id, { classification, ninjaType: classification === 'ninja' ? (record.ninjaType || 'Currency') : '', ninjaId: '', ninjaName: '', customName: '', manualPrice: '', manualCurrency: 'divine' })
+    if (classification === 'ninja') loadMarket(record.ninjaType || 'Currency')
+  }
+  function chooseNinjaType(record, type) {
+    patch(record.id, { ninjaType: type, ninjaId: '', ninjaName: '' })
+    loadMarket(type)
+  }
+  function chooseNinja(record, id) {
+    const option = (marketOptions[record.ninjaType] || []).find(item => String(item.id) === id)
+    if (option) patch(record.id, { ninjaId: String(option.id), ninjaName: option.name, ninjaVariant: option.variant || '', ninjaBaseType: option.baseType || option.name, ninjaDetailsId: option.detailsId || '' })
+  }
+  async function saveBatch() {
+    const ready = records.filter(record => record.classification !== 'unclassified')
+    if (!ready.length) { setNotice('Classify at least one crop before saving.'); return }
+    const payload = ready.map(record => ({
+      ...record, sourceImage: undefined, savedAt: Date.now(),
+      identity: record.classification === 'ninja'
+        ? { type: 'ninja', category: record.ninjaType, itemId: record.ninjaId, name: record.ninjaName, variant: record.ninjaVariant || '', baseType: record.ninjaBaseType || '', detailsId: record.ninjaDetailsId || '' }
+        : record.classification === 'custom'
+          ? { type: 'custom', name: record.customName.trim(), category: record.customCategory || 'Custom', manualPrice: record.manualPrice === '' ? null : Number(record.manualPrice), manualCurrency: record.manualCurrency || 'divine' }
+          : { type: 'ignore', reason: record.ignoreReason || '' }
+    }))
+    const invalid = payload.find(record => record.classification === 'ninja' && !record.identity.itemId || record.classification === 'custom' && !record.identity.name)
+    if (invalid) { setNotice('Every Ninja item needs a listing selection, and every custom item needs a name.'); return }
+    await saveBuilderRecords(payload)
+    setSaved(current => [...payload, ...current])
+    setRecords(current => current.filter(record => !ready.some(item => item.id === record.id)))
+    setNotice(`Saved ${payload.length} library workshop records locally. Unclassified crops remain in the review queue.`)
+  }
+  async function updateSaved(record, changes) {
+    const next = { ...record, ...changes, updatedAt: Date.now() }
+    await saveBuilderRecord(next)
+    setSaved(current => current.map(item => item.id === record.id ? next : item))
+  }
+  async function removeSaved(id) {
+    const { deleteBuilderRecord } = await import('../services/db')
+    await deleteBuilderRecord(id)
+    setSaved(current => current.filter(item => item.id !== id))
+  }
+  const visibleSaved = useMemo(() => saved.filter(record => filter === 'all' || record.classification === filter), [saved, filter])
+  return <section className="dev-workshop">
+    <div className="eyebrow">/ DEVELOPER ONLY · LIBRARY WORKSHOP</div>
+    <div className="panel">
+      <div className="panel-head"><div><small>LOCAL LIBRARY AUTHORING</small><h2>Recognition library workshop</h2></div><span className="dev-only-tag">NOT PART OF PUBLIC UI</span></div>
+      <div className="dev-input-area">
+        <div className="dev-dropzone" onClick={() => !screenshot && fileRef.current?.click()} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); ingest(event.dataTransfer.files[0]) }}>
+          <input ref={fileRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={event => ingest(event.target.files[0])}/>
+          {screenshot ? <img src={screenshot} alt="Source screenshot"/> : <><strong>Paste or drop a stash screenshot</strong><span>Clipboard paste, PNG, JPG or WebP</span></>}
+        </div>
+        <div className="dev-controls">
+          <label>DETECTION STRATEGY<select value={mode} onChange={event => setMode(event.target.value)}><option value="stash">Standard stash · 5×12 grid + multi-cell items</option><option value="borders">Currency / specialized · detect bordered containers</option></select></label>
+          <label>STOCK PROFILE<select value={profile} onChange={event => setProfile(event.target.value)}><option value="1920x900">1920 × 900</option><option value="1920x1080">1920 × 1080</option><option value="custom">Other / custom resolution</option></select></label>
+          <label>LEAGUE FOR NINJA LOOKUP<input value={leagueName} onChange={event => setLeagueName(event.target.value)} placeholder="League name"/></label>
+          <button className="primary" onClick={analyze} disabled={!screenshot || busy}>{busy ? 'ANALYZING…' : 'ANALYZE & CROP ALL CONTAINERS'}</button>
+          <span className="dev-notice">{notice}</span>
+        </div>
+      </div>
+      {records.length > 0 && <div className="dev-review">
+        <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>Classify each crop; ignored and custom items are stored separately from Ninja mappings.</small></div><button className="primary" onClick={saveBatch}>SAVE CLASSIFIED ({records.filter(record => record.classification !== 'unclassified').length})</button></div>
+        <div className="dev-crop-grid">{records.map((record, index) => <article className="dev-crop-card" key={record.id}>
+          <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'CONTAINER'}</span></div>
+          <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
+          <div className="dev-crop-meta"><small>{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
+          <label>CLASSIFICATION<select value={record.classification} onChange={event => chooseType(record, event.target.value)}>{TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
+          {record.classification === 'ninja' && <div className="dev-classify-fields">
+            <label>NINJA CATEGORY<select value={record.ninjaType || 'Currency'} onChange={event => chooseNinjaType(record, event.target.value)}>{POE2_MARKET_CATEGORIES.map(item => <option key={item.type} value={item.type}>{item.label}</option>)}</select></label>
+            <button className="ghost small" onClick={() => loadMarket(record.ninjaType || 'Currency')}>{marketBusy[record.ninjaType] ? 'LOADING…' : 'LOAD LISTINGS'}</button>
+            {marketErrors[record.ninjaType] && <small className="dev-error">{marketErrors[record.ninjaType]}</small>}
+            <input placeholder="Filter Ninja listings…" value={search[record.id] || ''} onChange={event => setSearch(current => ({ ...current, [record.id]: event.target.value }))}/>
+            <select value={record.ninjaId || ''} onChange={event => chooseNinja(record, event.target.value)}>
+              <option value="">Choose matching market item…</option>
+              {(marketOptions[record.ninjaType] || []).filter(item => !search[record.id] || item.label.toLowerCase().includes(search[record.id].toLowerCase())).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </div>}
+          {record.classification === 'custom' && <div className="dev-classify-fields">
+            <input placeholder="Custom item name (e.g. Tablet)" value={record.customName || ''} onChange={event => patch(record.id, { customName: event.target.value })}/>
+            <input placeholder="Optional category" value={record.customCategory || ''} onChange={event => patch(record.id, { customCategory: event.target.value })}/>
+            <div className="dev-price-row"><input type="number" min="0" step="any" placeholder="Manual price (optional)" value={record.manualPrice ?? ''} onChange={event => patch(record.id, { manualPrice: event.target.value })}/><select value={record.manualCurrency || 'divine'} onChange={event => patch(record.id, { manualCurrency: event.target.value })}><option value="divine">Divine</option><option value="exalted">Exalted</option><option value="chaos">Chaos</option></select></div>
+          </div>}
+          {record.classification === 'ignore' && <input placeholder="Optional reason (e.g. section decoration)" value={record.ignoreReason || ''} onChange={event => patch(record.id, { ignoreReason: event.target.value })}/>}
+        </article>)}</div>
+      </div>}
+    </div>
+    <div className="panel dev-saved-panel">
+      <div className="panel-head"><div><small>INDEXEDDB · LOCAL ONLY</small><h2>Saved workshop records ({saved.length})</h2></div><button className="ghost" onClick={() => setShowSaved(value => !value)}>{showSaved ? 'HIDE SAVED' : 'SHOW SAVED'}</button></div>
+      {showSaved && <><div className="dev-saved-toolbar"><label>FILTER<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option>{TYPES.filter(type => type.value !== 'unclassified').map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label><span>Saved crops are not yet connected to BreadCheck's scanner library.</span></div><div className="dev-saved-list">{visibleSaved.map(record => <article key={record.id} className="dev-saved-row"><img src={record.crop} alt="Saved template"/><div><b>{record.identity?.name || record.identity?.itemId || record.identity?.reason || 'Ignored / unlabelled'}</b><small>{record.profile} · {record.classification} · {record.source}</small></div><button className="ghost small" onClick={() => removeSaved(record.id)}>DELETE</button></article>)}</div></>}
+    </div>
+  </section>
+}
