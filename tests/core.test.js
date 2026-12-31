@@ -13,7 +13,7 @@ assert.equal(tieBreakRoman([{score:.99,romanNumeralGroup:'tier'},{score:.98,roma
 const pixels={width:3,height:2,data:new Uint8ClampedArray([255,0,0,255,0,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255,0,0,0,255])}
 assert.equal(hammingDistance(differenceHash(pixels),differenceHash(pixels)),0)
 assert.equal(fingerprintDistance('101010', '101000'), 1)
-assert.equal(fingerprintDistance('101010', '000101'), 6)
+assert.equal(fingerprintDistance('101010', '000101'), 5)
 const ranked = rankTemplateCandidates([
   { item: { itemId: 'a', name: 'A' }, vector: [1, 0] },
   { item: { itemId: 'a', name: 'A second sample' }, vector: [.99, .01] },
