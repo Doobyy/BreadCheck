@@ -70,6 +70,14 @@ export function describeIcon(imageData,region={x:0,y:0,width:imageData.width,hei
     const values=normalized[channel],scale=Math.sqrt(channels[channel].weight)
     for(let i=0;i<values.length;i++)out[offset++]=values[i]*scale
   }
+  // Some artwork has little or no variation in one or more channels (for
+  // example, grayscale icons have zero opponent-colour energy). Normalize the
+  // concatenated descriptor as well, otherwise its self-similarity is below 1
+  // and valid matches can never reach the configured confidence threshold.
+  let norm=0
+  for(let i=0;i<out.length;i++)norm+=out[i]*out[i]
+  norm=Math.sqrt(norm)||1
+  for(let i=0;i<out.length;i++)out[i]/=norm
   return out
 }
 function descriptor(imageData,x=0,y=0,width=imageData.width,height=imageData.height){return describeIcon(imageData,{x,y,width,height})}
