@@ -1,5 +1,7 @@
 import { detectStashGrid } from './scanner.js'
 
+const CALIBRATED_STASH = { width: 527, height: 220, cell: 43, pitch: 44, columns: 12, rows: 5 }
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 const luminance = (data, width, x, y) => {
   const i = (y * width + x) * 4
@@ -63,12 +65,20 @@ function mergeOccupiedCells(image, grid) {
     }
     const x = Math.min(...group.map(c => c.x)), y = Math.min(...group.map(c => c.y))
     const right = Math.max(...group.map(c => c.x + c.w)), bottom = Math.max(...group.map(c => c.y + c.h))
-    groups.push({ x, y, w: right - x, h: bottom - y, footprint: { cols: Math.round((right - x) / grid.pitch), rows: Math.round((bottom - y) / grid.pitch) }, source: 'stash-grid', confidence: .85 })
+    groups.push({ x, y, w: right - x, h: bottom - y, footprint: { cols: Math.max(...group.map(c => c.col)) - Math.min(...group.map(c => c.col)) + 1, rows: Math.max(...group.map(c => c.row)) - Math.min(...group.map(c => c.row)) + 1 }, source: 'stash-grid', confidence: .85 })
   }
   return groups
 }
 export function detectStandardStashContainers(image) {
-  const grid = detectStashGrid(image, { minPitch: 24, maxPitch: 120 })
+  const grid = image.width === CALIBRATED_STASH.width && image.height === CALIBRATED_STASH.height
+    ? (() => {
+        const cells = []
+        for (let row = 0; row < 5; row++) for (let col = 0; col < 12; col++) {
+          cells.push({ row, col, x: col * 44, y: row * 44, w: 43, h: 43 })
+        }
+        return { cells, pitch: 44, xLines: Array.from({length:13},(_,i)=>i*44), yLines: Array.from({length:6},(_,i)=>i*44), confidenceX:1, confidenceY:1 }
+      })()
+    : detectStashGrid(image, { minPitch: 24, maxPitch: 120 })
   const containers = mergeOccupiedCells(image, grid)
   return { containers, layout: { type: 'stash-grid', rows: 5, columns: 12, pitch: grid.cells[0]?.w || ((grid.xLines.at(-1) - grid.xLines[0]) / 12), confidenceX: grid.confidenceX, confidenceY: grid.confidenceY, xLines: grid.xLines, yLines: grid.yLines } }
 }
@@ -162,22 +172,16 @@ function loadImage(source) {
 export async function makeRecognitionCrop(source, bounds) {
   const image = await loadImage(source)
   const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
-  const scaleX = bounds.w / (43 * cols), scaleY = bounds.h / (43 * rows)
-  // Content inset: 3px left/right, 3px top/bottom, plus 11px stack-count
-  // exclusion at the top. Add transparent padding back to the output so the
-  // recognition artwork remains aligned to a common 40x29 (per 43px) canvas.
-  const contentX = bounds.x + 3 * scaleX
-  const contentY = bounds.y + 14 * scaleY
-  const contentW = Math.max(1, bounds.w - 6 * cols * scaleX)
-  const contentH = Math.max(1, bounds.h - 17 * rows * scaleY)
-  const outputW = 40 * cols
-  const outputH = 29 * rows
+  const sourceX = bounds.x + 3 * cols
+  const sourceY = bounds.y + 14 * rows
+  const sourceW = Math.max(1, bounds.w - 7 * cols + 1)
+  const sourceH = Math.max(1, bounds.h - 18 * rows + 1)
   const canvas = document.createElement('canvas')
-  canvas.width = outputW; canvas.height = outputH
+  canvas.width = 40 * cols
+  canvas.height = 29 * rows
   const context = canvas.getContext('2d')
-  context.drawImage(image, contentX, contentY, contentW, contentH, 1 * cols * scaleX, 0, contentW, contentH)
-  // Transparent 3px bottom padding restores the 29px template height while
-  // keeping the actual source crop 3px clear of the cell's bottom border.
+  context.imageSmoothingEnabled = false
+  context.drawImage(image, sourceX, sourceY, sourceW, sourceH, 0, 0, canvas.width, canvas.height)
   return canvas.toDataURL('image/png')
 }
 export async function fingerprintImage(source) {
