@@ -25,3 +25,27 @@
 .review table td strong{display:block;font-size:12px;color:var(--text);font-weight:600}
 .review table .match-detail{display:block;max-width:260px;white-space:normal;line-height:1.45}
 @media(max-width:900px){.review{overflow-x:auto}.review table{min-width:1050px}.debug-toolbar{align-items:flex-start}}
+
+/* Developer-only recognition library workshop */
+.dev-workshop{display:grid;gap:18px}.dev-only-tag{font:9px 'DM Mono';letter-spacing:.1em;color:#d7b16d;border:1px solid #725a38;padding:7px 9px}
+.dev-input-area{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(270px,.7fr);gap:18px;padding:20px 22px}
+.dev-dropzone{min-height:240px;border:1px dashed #40515f;background:#0b131c;border-radius:4px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;overflow:hidden;cursor:pointer;color:#9eacb9}
+.dev-dropzone img{display:block;max-width:100%;max-height:430px;object-fit:contain}
+.dev-dropzone strong{font-size:14px;color:#dce5ed}.dev-dropzone span{font-size:11px;color:#778998}
+.dev-controls{display:flex;flex-direction:column;gap:12px}.dev-controls label,.dev-crop-card label,.dev-saved-toolbar label{display:flex;flex-direction:column;gap:6px;font:9px 'DM Mono';letter-spacing:.09em;color:#91a1af}
+.dev-controls select,.dev-controls input,.dev-crop-card select,.dev-crop-card input,.dev-saved-toolbar select{width:100%;min-width:0;background:#0b131c;color:#dce5ed;border:1px solid #384a58;border-radius:3px;padding:9px;font:11px 'DM Mono';letter-spacing:0}
+.dev-notice{font-size:11px;line-height:1.5;color:#d7b16d}
+.dev-review{border-top:1px solid #293947;padding:18px 22px 22px}
+.dev-review-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.dev-review-head b,.dev-review-head small{display:block}.dev-review-head b{font:11px 'DM Mono';letter-spacing:.1em;color:#e2bd80}.dev-review-head small{margin-top:5px;letter-spacing:0;color:#7f91a0}
+.dev-crop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.dev-crop-card{min-width:0;background:#0b131c;border:1px solid #2a3a47;border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.dev-crop-top{display:flex;justify-content:space-between;font:9px 'DM Mono';letter-spacing:.1em;color:#8293a1}
+.dev-crop-image{height:112px;display:flex;align-items:center;justify-content:center;background:#080e14;border:1px solid #202e39;padding:8px}
+.dev-crop-image img{max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}
+.dev-crop-meta small{font-size:8px;letter-spacing:.04em;color:#778a99}
+.dev-classify-fields{display:flex;flex-direction:column;gap:8px}.dev-classify-fields button{align-self:flex-start}
+.dev-price-row{display:grid;grid-template-columns:1fr 95px;gap:7px}.dev-error{color:#e59a82;letter-spacing:0}
+.dev-saved-panel{margin-top:0}.dev-saved-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:15px 22px;color:#8192a0;font-size:10px}
+.dev-saved-toolbar label{min-width:160px}.dev-saved-list{padding:0 22px 18px}.dev-saved-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #263541}.dev-saved-row img{width:54px;height:44px;object-fit:contain;background:#080e14;border:1px solid #2a3946;padding:4px}.dev-saved-row div{flex:1;min-width:0}.dev-saved-row b,.dev-saved-row small{display:block}.dev-saved-row b{font-size:12px}.dev-saved-row small{margin-top:4px;letter-spacing:0;color:#778998}
+@media(max-width:760px){.dev-input-area{grid-template-columns:1fr}.dev-review-head{align-items:flex-start}}
