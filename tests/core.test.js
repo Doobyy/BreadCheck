@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier } from '../src/workers/matcher.worker.js'
-import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines } from '../src/services/scanner.js'
+import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
+import { fingerprintDistance } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
@@ -11,6 +12,8 @@ assert.equal(gateCandidate(.95,.82,.12,.90).accepted,true)
 assert.equal(tieBreakRoman([{score:.99,romanNumeralGroup:'tier'},{score:.98,romanNumeralGroup:'tier'}],.05,.82).needsReview,true)
 const pixels={width:3,height:2,data:new Uint8ClampedArray([255,0,0,255,0,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255,0,0,0,255])}
 assert.equal(hammingDistance(differenceHash(pixels),differenceHash(pixels)),0)
+assert.equal(fingerprintDistance('101010', '101000'), 1)
+assert.equal(fingerprintDistance('101010', '000101'), 5)
 const ranked = rankTemplateCandidates([
   { item: { itemId: 'a', name: 'A' }, vector: [1, 0] },
   { item: { itemId: 'a', name: 'A second sample' }, vector: [.99, .01] },
@@ -37,7 +40,16 @@ const syntheticProfile = new Float32Array(250)
 for (let i = 0; i < 13; i++) syntheticProfile[20 + i * 15] = 20
 const detectedLines = detectAxisGridLines(syntheticProfile, 13, 15, 15)
 assert.equal(detectedLines.lines.length, 13)
+
 assert.equal(detectedLines.lines[0], 20)
+const syntheticStash = { width: 620, height: 320, data: new Uint8ClampedArray(620 * 320 * 4) }
+for (let i = 0; i < syntheticStash.data.length; i += 4) { syntheticStash.data[i] = 20; syntheticStash.data[i + 1] = 20; syntheticStash.data[i + 2] = 20; syntheticStash.data[i + 3] = 255 }
+for (let x = 50; x <= 566; x += 43) for (let y = 50; y <= 265; y++) for (let dx = 0; dx < 2; dx++) { const p = (y * 620 + x + dx) * 4; syntheticStash.data[p] = 230; syntheticStash.data[p + 1] = 230; syntheticStash.data[p + 2] = 230 }
+for (let y = 50; y <= 265; y += 43) for (let x = 50; x <= 566; x++) for (let dy = 0; dy < 2; dy++) { const p = ((y + dy) * 620 + x) * 4; syntheticStash.data[p] = 230; syntheticStash.data[p + 1] = 230; syntheticStash.data[p + 2] = 230 }
+const fullScreenshotGrid = detectStashGrid(syntheticStash, { minPitch: 40, maxPitch: 46 })
+assert.equal(fullScreenshotGrid.cells.length, 60)
+assert.equal(Math.round(fullScreenshotGrid.cells[0].w), 43)
+
 const mockImage = { width: 120, height: 50, data: new Uint8ClampedArray(120 * 50 * 4) }
 const testCells = Array.from({ length: 60 }, (_, index) => ({ row: Math.floor(index / 12), col: index % 12, x: (index % 12) * 10, y: Math.floor(index / 12) * 10, w: 10, h: 10 }))
 const gridSlots = assignDetectionsToGrid(mockImage, [{ itemId: 'a', cellIndex: 0, score: .9, status: 'accepted', name: 'A' }], { cells: testCells })
