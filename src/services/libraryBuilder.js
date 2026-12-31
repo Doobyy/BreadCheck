@@ -68,7 +68,7 @@ function mergeOccupiedCells(image, grid) {
   return groups
 }
 export function detectStandardStashContainers(image) {
-  const grid = detectStashGrid(image)
+  const grid = detectStashGrid(image, { minPitch: 24, maxPitch: 120 })
   const containers = mergeOccupiedCells(image, grid)
   return { containers, layout: { type: 'stash-grid', rows: 5, columns: 12, pitch: grid.x.pitch || grid.cells[0]?.w, confidenceX: grid.confidenceX, confidenceY: grid.confidenceY, xLines: grid.xLines, yLines: grid.yLines } }
 }
