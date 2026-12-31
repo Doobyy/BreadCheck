@@ -30,15 +30,16 @@ const separateItems = makeCalibratedStash()
 paintCell(separateItems, 0, x => 40 + x * 5)
 paintCell(separateItems, 1, x => 40 + x * 5)
 const separateDetections = detectStandardStashContainers(separateItems).containers
-assert.equal(separateDetections.length, 2, 'visually identical adjacent icons with a visible divider must remain separate 1x1 items')
+assert.equal(separateDetections.length, 2, 'visually identical adjacent icons must remain two independent atomic crops')
 assert.ok(separateDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
-assert.ok(separateDetections.every(item => item.mergeEvidence === 'single-cell'), 'artwork similarity must never create merge evidence')
+assert.ok(separateDetections.every(item => item.mergeEvidence === 'atomic-cell'))
+assert.ok(separateDetections.every(item => item.footprintStatus === 'unresolved'))
 const threeAdjacentItems = makeCalibratedStash()
 paintCell(threeAdjacentItems, 0, x => 40 + x * 5)
 paintCell(threeAdjacentItems, 1, x => 210 - x * 4)
 paintCell(threeAdjacentItems, 2, x => 55 + x * 3)
 const threeAdjacentDetections = detectStandardStashContainers(threeAdjacentItems).containers
-assert.equal(threeAdjacentDetections.length, 3, 'three neighbouring icons with visible dividers must remain three 1x1 items')
+assert.equal(threeAdjacentDetections.length, 3, 'three adjacent items must never be auto-unioned into a 3x1 crop')
 assert.ok(threeAdjacentDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
 const redGlowItems = makeCalibratedStash()
 paintCell(redGlowItems, 0, x => 40 + x * 5)
@@ -48,27 +49,23 @@ for (let y = 0; y < 43; y++) {
   redGlowItems.data[i] = 255; redGlowItems.data[i + 1] = 25; redGlowItems.data[i + 2] = 20
 }
 const redGlowDetections = detectStandardStashContainers(redGlowItems).containers
-assert.equal(redGlowDetections.length, 2, 'a red UI glow over the grid seam must not merge separate icons')
+assert.equal(redGlowDetections.length, 2, 'a red UI glow over a grid seam must not change atomic cell extraction')
 const spanningItem = makeCalibratedStash()
-// One continuous graphic crosses the internal separator, while its transparent
-// outer padding leaves the normal stash grid visible around the artwork.
 for (let y = 10; y < 33; y++) for (let globalX = 5; globalX < 82; globalX++) {
   const value = 40 + globalX * 1.5, i = (y * spanningItem.width + globalX) * 4
   spanningItem.data[i] = value; spanningItem.data[i + 1] = value; spanningItem.data[i + 2] = value
 }
 const spanningDetections = detectStandardStashContainers(spanningItem).containers
-assert.equal(spanningDetections.length, 1, 'continuous artwork crossing a cell seam should remain one item')
-assert.equal(spanningDetections[0].footprint.cols, 2)
-assert.equal(spanningDetections[0].mergeEvidence, 'stash-divider-occlusion')
+assert.equal(spanningDetections.length, 2, 'multi-cell artwork remains atomic until a footprint is explicitly confirmed')
+assert.ok(spanningDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
 const spanningBoots = makeCalibratedStash()
 for (let y = 5; y < 82; y++) for (let x = 5; x < 82; x++) {
-  // A single continuous 2x2 equipment graphic crosses both internal seams.
   const value = 45 + ((x * 3 + y * 2) % 150), i = (y * spanningBoots.width + x) * 4
   spanningBoots.data[i] = value; spanningBoots.data[i + 1] = value; spanningBoots.data[i + 2] = value
 }
 const bootsDetections = detectStandardStashContainers(spanningBoots).containers
-assert.equal(bootsDetections.length, 1, 'a continuous 2x2 boots graphic must not be split into four 1x1 items')
-assert.deepEqual(bootsDetections[0].footprint, { cols: 2, rows: 2 })
+assert.equal(bootsDetections.length, 4, 'a 2x2 boots graphic is preserved as four atomic source cells, not falsely split into final item identities')
+assert.ok(bootsDetections.every(item => item.footprintStatus === 'unresolved'))
 const standardCropRect = getRecognitionCropRect({ x: 0, y: 0, w: 43, h: 43 })
 const tabletCropRect = getRecognitionCropRect({ x: 0, y: 0, w: 43, h: 43 }, { rightInset: 17 })
 assert.deepEqual({ w: standardCropRect.w, h: standardCropRect.h }, { w: 37, h: 26 })
