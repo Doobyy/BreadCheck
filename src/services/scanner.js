@@ -151,6 +151,7 @@ export function assignDetectionsToGrid(imageData,detections,grid) {
     const index=Number.isInteger(detection.cellIndex)?detection.cellIndex:-1
     if(index<0||index>=grid.cells.length||covered.has(index)||matched.has(index))continue
     const cols=detection.footprint?.cols||1,rows=detection.footprint?.rows||1
+    if(cols*rows>1&&detection.status!=='accepted')continue
     const origin=grid.cells[index],row=origin.row,col=origin.col
     if(row+rows>grid.rows||col+cols>grid.cols)continue
     const footprintCells=[]
@@ -180,11 +181,14 @@ export async function recognizeStash({image,items,samples,libraryRecords=[],onPr
   const occupiedCells=grid.cells.flatMap((cell,cellIndex)=>cellHasContent(imageData,cell)?[{...cell,cellIndex}]:[])
   // Build candidate windows for each footprint represented in the curated
   // library. Multi-cell items are matched as one rectangle, not as fragments.
+  const occupiedSet=new Set(occupiedCells.map(cell=>cell.cellIndex))
   const footprints=[...new Map(manifest.map(item=>[`${item.footprintCols||1}x${item.footprintRows||1}`,{cols:item.footprintCols||1,rows:item.footprintRows||1}])).values()]
   const matcherCells=footprints.flatMap(({cols,rows})=>{
     const candidates=[]
     for(let row=0;row<=grid.rows-rows;row++)for(let col=0;col<=grid.cols-cols;col++){
       const origin=row*grid.cols+col,first=grid.cells[origin],last=grid.cells[(row+rows-1)*grid.cols+col+cols-1]
+      const covered=Array.from({length:rows},(_,r)=>Array.from({length:cols},(_,c)=>(row+r)*grid.cols+col+c)).flat()
+      if(cols*rows>1&&(!occupiedSet.has(origin)||covered.filter(index=>occupiedSet.has(index)).length<Math.max(2,Math.ceil(cols*rows*.5))))continue
       candidates.push({x:first.x,y:first.y,w:last.x+last.w-first.x,h:last.y+last.h-first.y,row,col,cellIndex:origin,footprint:{cols,rows}})
     }
     return candidates
