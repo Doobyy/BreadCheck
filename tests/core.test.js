@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier, getTemplatePatchRect } from '../src/workers/matcher.worker.js'
+import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier, getTemplatePatchRect, trimTabletRecognitionPixels } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
 import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds, resolveExistingLibraryMatch, isTabletLibraryCategory } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
@@ -95,6 +95,13 @@ assert.deepEqual({ w: tabletCropRect.w, h: tabletCropRect.h }, { w: 23, h: 26 })
 const tabletFit = aspectFitRect(tabletCropRect.w, tabletCropRect.h, 9, 8)
 assert.ok(Math.abs(tabletFit.w / tabletFit.h - 23 / 26) < 1e-9, 'tablet fingerprints must preserve the cropped aspect ratio')
 
+const legacyTabletPixels = { width: 37, height: 26, data: new Uint8ClampedArray(37 * 26 * 4) }
+legacyTabletPixels.data[0] = 123
+const trimmedLegacyTablet = trimTabletRecognitionPixels(legacyTabletPixels)
+assert.deepEqual({ width: trimmedLegacyTablet.width, height: trimmedLegacyTablet.height }, { width: 23, height: 26 }, 'legacy standard-width tablet crops are right-trimmed for recognition')
+assert.equal(trimmedLegacyTablet.data[0], 123, 'tablet crop keeps the original top-left anchor')
+const alreadyTrimmedTablet = { width: 23, height: 26, data: new Uint8ClampedArray(23 * 26 * 4) }
+assert.equal(trimTabletRecognitionPixels(alreadyTrimmedTablet), alreadyTrimmedTablet, 'already-trimmed tablet crops are not trimmed twice')
 const tabletCell = { x: 100, y: 200, w: 43, h: 43 }
 assert.deepEqual(getTemplatePatchRect(tabletCell, 23, 26, 'curated-library'), { x: 103, y: 214, w: 23, h: 26 },
   'right-trimmed Tablet crops must retain the Library Builder top-left crop anchor')
