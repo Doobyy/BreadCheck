@@ -244,7 +244,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     if (option) patch(record.id, { ninjaId: String(option.id), ninjaName: option.name, ninjaVariant: option.variant || '', ninjaBaseType: option.baseType || option.name, ninjaDetailsId: option.detailsId || '' })
   }
   async function saveBatch() {
-    const ready = records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed')
+    const ready = records.filter(record => !record.absorbedBy && isReviewComplete(record))
     if (!ready.length) { setNotice('Classify a crop and explicitly confirm its footprint before saving. Unconfirmed crops remain in the review queue.'); return }
     const payload = ready.map(record => ({
       ...record, savedAt: Date.now(),
@@ -282,7 +282,13 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setSaved(current => current.filter(item => item.id !== id))
   }
   const visibleSaved = useMemo(() => saved.filter(record => filter === 'all' || record.classification === filter), [saved, filter])
-  const needsAttention = record => record.classification === 'unclassified' || record.footprintStatus !== 'confirmed'
+  const isReviewComplete = record => record.footprintStatus === 'confirmed' && (
+    record.classification === 'ignore' ||
+    (record.classification === 'linked' && Boolean(record.linkedIdentity)) ||
+    (record.classification === 'ninja' && Boolean(record.ninjaId)) ||
+    (record.classification === 'custom' && Boolean(record.customCategory === 'Tablet' ? record.customVariant : record.customCategory === 'Waystone' ? record.customVariant : record.customName?.trim()))
+  )
+  const needsAttention = record => !isReviewComplete(record)
   const activeRecords = records.filter(record => !record.absorbedBy)
   const attentionCount = activeRecords.filter(needsAttention).length
   const categorizedCount = activeRecords.length - attentionCount
@@ -349,7 +355,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         </div>
       </div>
       {records.length > 0 && <div className="dev-review">
-        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => !record.absorbedBy && record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Use the grid overlay above the screenshot to paint cells belonging to the same multi-cell item. Each colour is a separate item; unpainted cells stay independent. Artwork similarity never decides ownership.</small></div><div className="toolbar"><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
+        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => !record.absorbedBy && isReviewComplete(record)).length} classified + footprint-confirmed · {records.filter(record => !record.absorbedBy && record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Use the grid overlay above the screenshot to paint cells belonging to the same multi-cell item. Each colour is a separate item; unpainted cells stay independent. Artwork similarity never decides ownership.</small></div><div className="toolbar"><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
         <div className="dev-review-tabs" role="tablist" aria-label="Review categories">
           <button type="button" role="tab" aria-selected={reviewTab === 'all'} className={reviewTab === 'all' ? 'active' : ''} onClick={() => setReviewTab('all')}>ALL ITEMS <span>{activeRecords.length}</span></button>
           <button type="button" role="tab" aria-selected={reviewTab === 'attention'} className={reviewTab === 'attention' ? 'active attention' : 'attention'} onClick={() => setReviewTab('attention')}>NEEDS ATTENTION <span>{attentionCount}</span></button>
