@@ -46,8 +46,11 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
   // same scan position, so this works with both light and dark UI themes.
   for (let p = start + (end - start) * .12; p < start + (end - start) * .88; p += 1) {
     const along = Math.round(p)
-    const seamX = vertical ? a.x + a.w : along
-    const seamY = vertical ? along : a.y + a.h
+    // Always inspect the shared internal edge, regardless of which
+    // cell the flood-fill visited first. Using a.x + a.w / a.y + a.h
+    // alone incorrectly samples an outer edge when visiting left/up.
+    const seamX = vertical ? Math.min(a.x + a.w, b.x + b.w) : along
+    const seamY = vertical ? along : Math.min(a.y + a.h, b.y + b.h)
     if (seamX < 0 || seamY < 0 || seamX >= width || seamY >= height) continue
     const references = linePositions
       .map(pos => {
@@ -199,21 +202,31 @@ function loadImage(source) {
   imagePromises.set(source, pending)
   return pending
 }
+export function getRecognitionCropRect(bounds, { rightInset = 3 } = {}) {
+  const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
+  return {
+    x: bounds.x + 3,
+    y: bounds.y + 14,
+    w: Math.max(1, Math.round(bounds.w - 3 - rightInset - (cols - 1))),
+    h: Math.max(1, Math.round(bounds.h - 17 - (rows - 1)))
+  }
+}
+export function aspectFitRect(sourceWidth, sourceHeight, targetWidth, targetHeight) {
+  const scale = Math.min(targetWidth / sourceWidth, targetHeight / sourceHeight)
+  const width = sourceWidth * scale, height = sourceHeight * scale
+  return { x: (targetWidth - width) / 2, y: (targetHeight - height) / 2, w: width, h: height }
+}
 export async function makeRecognitionCrop(source, bounds, { rightInset = 3 } = {}) {
   const image = await loadImage(source)
-  const cols = bounds.footprint?.cols || 1, rows = bounds.footprint?.rows || 1
-  const sourceX = bounds.x + 3
-  const sourceY = bounds.y + 14
-  // The standard crop removes 3px from each horizontal edge. Tablets need
-  // another 14px removed on the right to exclude the stack-count overlay.
-  const sourceW = Math.max(1, bounds.w - 3 - rightInset - (cols - 1))
-  const sourceH = Math.max(1, bounds.h - 17 - (rows - 1))
+  const crop = getRecognitionCropRect(bounds, { rightInset })
   const canvas = document.createElement('canvas')
-  canvas.width = 40 * cols
-  canvas.height = 29 * rows
+  // Keep the captured pixels at their native dimensions: do not stretch a
+  // tablet's narrower crop back into the standard crop's wider aspect ratio.
+  canvas.width = crop.w
+  canvas.height = crop.h
   const context = canvas.getContext('2d')
   context.imageSmoothingEnabled = false
-  context.drawImage(image, sourceX, sourceY, sourceW, sourceH, 0, 0, canvas.width, canvas.height)
+  context.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h)
   return canvas.toDataURL('image/png')
 }
 export async function fingerprintImage(source) {
@@ -221,7 +234,11 @@ export async function fingerprintImage(source) {
   const canvas = document.createElement('canvas')
   canvas.width = 9; canvas.height = 8
   const context = canvas.getContext('2d', { willReadFrequently: true })
-  context.drawImage(image, 0, 0, 9, 8)
+  // Fingerprint in a fixed frame without distorting the source crop.
+  context.fillStyle = '#808080'
+  context.fillRect(0, 0, 9, 8)
+  const fit = aspectFitRect(image.naturalWidth, image.naturalHeight, 9, 8)
+  context.drawImage(image, fit.x, fit.y, fit.w, fit.h)
   const pixels = context.getImageData(0, 0, 9, 8).data
   let bits = ''
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
