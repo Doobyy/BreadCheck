@@ -76,7 +76,7 @@ function edgeMean(image, x1, y1, x2, y2, horizontal) {
   const { data, width, height } = image
   let total = 0, count = 0
   const length = horizontal ? x2 - x1 : y2 - y1
-  for (let p = 0; p < length; p += 3) {
+  for (let p = 0; p < length; p += Math.max(3, Math.floor(length / 8))) {
     const x = horizontal ? x1 + p : x1
     const y = horizontal ? y1 : y1 + p
     if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) continue
@@ -97,10 +97,10 @@ export function detectBorderedContainers(image) {
   const candidates = []
   // Search independently of a fixed stash grid. Candidate frames may be
   // 1x1, 1x2, 2x1, 2x2 or larger; dimensions are only a scale prior.
-  const sizes = [36, 40, 43, 46, 78, 83, 86, 90, 125, 129, 172]
+  const sizes = [40, 43, 46, 82, 86, 90, 125, 129, 133]
   for (const w of sizes) for (const h of sizes) {
     if (w > width || h > height || w / h < .42 || w / h > 2.4) continue
-    const step = Math.max(3, Math.round(Math.min(w, h) / 14))
+    const step = Math.max(5, Math.round(Math.min(w, h) / 9))
     for (let y = 0; y <= height - h; y += step) for (let x = 0; x <= width - w; x += step) {
       const top = edgeMean(image, x, y, x + w, y, true)
       const bottom = edgeMean(image, x, y + h - 1, x + w, y + h - 1, true)
@@ -167,4 +167,26 @@ export async function makeRecognitionCrop(source, bounds) {
   // Transparent 3px bottom padding restores the 29px template height while
   // keeping the actual source crop 3px clear of the cell's bottom border.
   return canvas.toDataURL('image/png')
+}
+export async function fingerprintImage(source) {
+  const image = await loadImage(source)
+  const canvas = document.createElement('canvas')
+  canvas.width = 9; canvas.height = 8
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.drawImage(image, 0, 0, 9, 8)
+  const pixels = context.getImageData(0, 0, 9, 8).data
+  let bits = ''
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const a = (y * 9 + x) * 4, c = (y * 9 + x + 1) * 4
+    const left = .299 * pixels[a] + .587 * pixels[a + 1] + .114 * pixels[a + 2]
+    const right = .299 * pixels[c] + .587 * pixels[c + 1] + .114 * pixels[c + 2]
+    bits += left > right ? '1' : '0'
+  }
+  return bits
+}
+export function fingerprintDistance(a, b) {
+  if (!a || !b || a.length !== b.length) return Infinity
+  let distance = 0
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) distance++
+  return distance
 }
