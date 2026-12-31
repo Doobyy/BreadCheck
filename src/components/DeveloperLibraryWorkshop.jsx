@@ -23,6 +23,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const [search, setSearch] = useState({})
   const [showSaved, setShowSaved] = useState(false)
   const [filter, setFilter] = useState('all')
+  const [reviewFilter, setReviewFilter] = useState('all')
   useEffect(() => { getBuilderRecords().then(setSaved).catch(error => setNotice(error.message)) }, [])
   useEffect(() => {
     const onPaste = async event => {
@@ -141,6 +142,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setSaved(current => current.filter(item => item.id !== id))
   }
   const visibleSaved = useMemo(() => saved.filter(record => filter === 'all' || record.classification === filter), [saved, filter])
+  const reviewRecords = useMemo(() => records.filter(record => reviewFilter === 'all' || (reviewFilter === 'unknown' ? record.classification === 'unclassified' : record.classification !== 'unclassified')), [records, reviewFilter])
   return <section className="dev-workshop">
     <div className="eyebrow">/ DEVELOPER ONLY · LIBRARY WORKSHOP</div>
     <div className="panel">
@@ -159,8 +161,8 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         </div>
       </div>
       {records.length > 0 && <div className="dev-review">
-        <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>Classify each crop; ignored and custom items are stored separately from Ninja mappings.</small></div><button className="primary" onClick={saveBatch}>SAVE CLASSIFIED ({records.filter(record => record.classification !== 'unclassified').length})</button></div>
-        <div className="dev-crop-grid">{records.map((record, index) => <article className="dev-crop-card" key={record.id}>
+        <div className="dev-review-head"><div><b>{records.length} DETECTED CROPS</b><small>{records.filter(record => record.classification !== 'unclassified').length} recognized / classified · {records.filter(record => record.classification === 'unclassified').length} unknowns to categorize</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE CLASSIFIED ({records.filter(record => record.classification !== 'unclassified').length})</button></div></div>
+        <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className="dev-crop-card" key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : record.footprint ? `${record.footprint.cols}×${record.footprint.rows}` : 'UNKNOWN'}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
           <div className="dev-crop-meta"><small>{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
