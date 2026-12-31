@@ -47,8 +47,10 @@
 .dev-review-tabs button.attention{border-color:#704448;color:#e8b0ae}
 .dev-review-tabs button.attention span{background:#542f34;color:#ffd0cd}
 .dev-review-tabs button.active.attention{background:#382327;border-color:#bd6b6b;color:#ffe1df}
-.dev-crop-card.needs-attention{background:linear-gradient(145deg,rgba(118,39,44,.22),rgba(11,19,28,.98) 58%);border-color:#75464b;box-shadow:inset 3px 0 0 rgba(202,91,96,.72)}
-.dev-crop-card.needs-attention .dev-crop-top span:last-child{color:#efaaa6}
+.dev-crop-card.needs-attention{background:linear-gradient(145deg,rgba(190,43,54,.48),rgba(104,25,34,.34) 48%,rgba(22,17,24,.98) 100%);border:1px solid #d65b65;box-shadow:inset 5px 0 0 #ed5964,0 0 0 1px rgba(237,89,100,.22)}
+.dev-crop-card.needs-attention .dev-crop-top{color:#f2b7ba}
+.dev-crop-card.needs-attention .dev-crop-top span:last-child{color:#ffd5d7;font-weight:500}
+.dev-crop-card.needs-attention .dev-crop-image{border-color:#9b4a52;background:#170e14}
 .dev-crop-card.is-categorized{border-color:#345344}
 .dev-crop-card.is-categorized .dev-crop-top span:last-child{color:#8fc5a2}
 
