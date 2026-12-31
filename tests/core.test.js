@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
-import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect } from '../src/services/libraryBuilder.js'
+import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
@@ -66,6 +66,12 @@ for (let y = 5; y < 82; y++) for (let x = 5; x < 82; x++) {
 const bootsDetections = detectStandardStashContainers(spanningBoots).containers
 assert.equal(bootsDetections.length, 4, 'a 2x2 boots graphic is preserved as four atomic source cells, not falsely split into final item identities')
 assert.ok(bootsDetections.every(item => item.footprintStatus === 'unresolved'))
+assert.equal(getFootprintCells(0, 0, 2, 2).length, 4)
+assert.deepEqual(getFootprintCells(4, 11, 2, 1), [])
+assert.deepEqual(getFootprintCells(4, 0, 1, 2), [])
+const bootsBounds = getFootprintBounds({ row: 0, col: 0, x: 0, y: 0, w: 43, h: 43 }, 2, 2)
+assert.deepEqual({ w: bootsBounds.w, h: bootsBounds.h, count: bootsBounds.sourceCells.length }, { w: 87, h: 87, count: 4 })
+assert.equal(getFootprintBounds({ row: 0, col: 11 }, 2, 1), null)
 const standardCropRect = getRecognitionCropRect({ x: 0, y: 0, w: 43, h: 43 })
 const tabletCropRect = getRecognitionCropRect({ x: 0, y: 0, w: 43, h: 43 }, { rightInset: 17 })
 assert.deepEqual({ w: standardCropRect.w, h: standardCropRect.h }, { w: 37, h: 26 })
