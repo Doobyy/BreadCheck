@@ -1,4 +1,5 @@
 let workerPromise
+let screenshotImagePromise
 
 async function getWorker() {
   if (!workerPromise) {
@@ -6,7 +7,7 @@ async function getWorker() {
       const { createWorker } = await import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/tesseract.js@5/+esm')
       const worker = await createWorker('eng', 1, {
         workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js',
-        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5',
+        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5/tesseract-core.wasm.js',
         langPath: 'https://tessdata.projectnaptha.com/4.0.0'
       })
       await worker.setParameters({
@@ -24,10 +25,11 @@ async function getWorker() {
 }
 
 function loadImage(source) {
-  return new Promise((resolve, reject) => {
+  if (screenshotImagePromise) return screenshotImagePromise
+  screenshotImagePromise = new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('Could not load screenshot for quantity OCR.'))
+    image.onerror = () => { screenshotImagePromise = null; reject(new Error('Could not load screenshot for quantity OCR.')) }
     image.src = source
   })
 }
