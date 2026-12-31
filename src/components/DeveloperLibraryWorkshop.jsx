@@ -136,11 +136,12 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const next = await Promise.all(sourceContainers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
-        let stackRead = { quantity: null, raw: '', confidence: 0, status: 'none' }
+        let stackRead = { quantity: null, raw: '', confidence: 0, status: 'none', error: '' }
         try {
           stackRead = await readStackQuantity(screenshot, bounds)
         } catch (error) {
           console.warn('Stack quantity OCR failed', error)
+          stackRead = { quantity: null, raw: '', confidence: 0, status: 'error', error: error.message || 'OCR unavailable' }
         }
         // Tablets are saved with the uses-remaining strip trimmed from the right.
         // Compare tablet library samples against the same trimmed source crop,
@@ -167,7 +168,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
           footprintStatus: 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
-          crop, fingerprint, stackQuantity: stackRead.quantity, stackQuantityRaw: stackRead.raw, stackQuantityConfidence: stackRead.confidence, stackQuantityStatus: stackRead.status, classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
+          crop, fingerprint, stackQuantity: stackRead.quantity, stackQuantityRaw: stackRead.raw, stackQuantityConfidence: stackRead.confidence, stackQuantityStatus: stackRead.status, stackQuantityError: stackRead.error || '', classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
           ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
           matchedRecordId: priorIdentity?.record.id || null,
@@ -185,7 +186,8 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const suggested = next.filter(record => record.suggestedRecordId && record.classification === 'unclassified').length
       const quantityReads = next.filter(record => record.stackQuantityStatus === 'read').length
       const uncertainQuantityReads = next.filter(record => record.stackQuantityStatus === 'uncertain').length
-      setNotice(`Found ${result.containers.length} occupied cells and created ${next.length} review crops. OCR read ${quantityReads} quantities${uncertainQuantityReads ? ` and flagged ${uncertainQuantityReads} uncertain` : ''}. Including ${next.filter(record => record.bounds.manualGroup).length} manually grouped multi-cell item(s). Unassigned fragments remain independent crops. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
+      const quantityErrors = next.filter(record => record.stackQuantityStatus === 'error').length
+      setNotice(`Found ${result.containers.length} occupied cells and created ${next.length} review crops. OCR read ${quantityReads} quantities${uncertainQuantityReads ? ` and flagged ${uncertainQuantityReads} uncertain` : ''}${quantityErrors ? `; OCR unavailable for ${quantityErrors}` : ''}. Including ${next.filter(record => record.bounds.manualGroup).length} manually grouped multi-cell item(s). Unassigned fragments remain independent crops. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -366,7 +368,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className={`dev-crop-card ${needsAttention(record) ? 'needs-attention' : 'is-categorized'}`} key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprintStatus !== 'confirmed' ? 'UNRESOLVED' : record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : `${record.footprint.cols}×${record.footprint.rows}`}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
-          <div className={`dev-quantity-read ${record.stackQuantityStatus || 'none'}`}><span>STACK QTY</span><strong>{record.stackQuantityStatus === 'read' ? record.stackQuantity : record.stackQuantityStatus === 'uncertain' ? `? ${record.stackQuantityRaw}` : 'NO NUMBER READ'}</strong><small>{record.stackQuantityStatus === 'read' ? `${record.stackQuantityConfidence}% OCR confidence` : record.stackQuantityStatus === 'uncertain' ? `${record.stackQuantityConfidence}% · verify manually` : 'No digits detected · verify if stackable'}</small><label>Correct quantity<input type="number" min="1" max="9999" step="1" placeholder="No stack count" value={record.stackQuantityManual ?? ''} onChange={event => patch(record.id, { stackQuantityManual: event.target.value === '' ? '' : Number(event.target.value) })}/></label></div>
+          <div className={`dev-quantity-read ${record.stackQuantityStatus || 'none'}`}><span>STACK QTY</span><strong>{record.stackQuantityStatus === 'read' ? record.stackQuantity : record.stackQuantityStatus === 'uncertain' ? `? ${record.stackQuantityRaw}` : record.stackQuantityStatus === 'error' ? 'OCR UNAVAILABLE' : 'NO NUMBER READ'}</strong><small>{record.stackQuantityStatus === 'read' ? `${record.stackQuantityConfidence}% OCR confidence` : record.stackQuantityStatus === 'uncertain' ? `${record.stackQuantityConfidence}% · verify manually` : record.stackQuantityStatus === 'error' ? (record.stackQuantityError || 'OCR engine failed to load') : 'No digits detected · verify if stackable'}</small><label>Correct quantity<input type="number" min="1" max="9999" step="1" placeholder="No stack count" value={record.stackQuantityManual ?? ''} onChange={event => patch(record.id, { stackQuantityManual: event.target.value === '' ? '' : Number(event.target.value) })}/></label></div>
           <div className="dev-crop-meta"><small>{record.bounds.row !== undefined ? `GRID CELL ${record.bounds.col + 1},${record.bounds.row + 1} · ` : ''}{Math.round((record.confidence || .5) * 100)}% DETECTION CONFIDENCE · {Math.round(record.bounds.w)}×{Math.round(record.bounds.h)} PX</small></div>
           
           {record.footprintStatus !== 'confirmed' && <small className="dev-footprint-warning">UNVERIFIED FOOTPRINT · CANNOT ENTER LIBRARY</small>}
