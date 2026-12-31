@@ -38,6 +38,16 @@ function extractOccupiedCells(image, grid) {
       footprintStatus: 'unresolved'
     }))
 }
+export function getFootprintCells(row, col, cols, rows, gridColumns = 12, gridRows = 5) {
+  if (![row, col, cols, rows].every(Number.isInteger) || row < 0 || col < 0 || cols < 1 || rows < 1 || col + cols > gridColumns || row + rows > gridRows) return []
+  return Array.from({ length: rows * cols }, (_, index) => ({ row: row + Math.floor(index / cols), col: col + index % cols }))
+}
+export function getFootprintBounds(origin, cols, rows, pitchX = 44, pitchY = 44) {
+  if (!Number.isInteger(origin?.row) || !Number.isInteger(origin?.col)) return null
+  const sourceCells = getFootprintCells(origin.row, origin.col, cols, rows)
+  if (!sourceCells.length) return null
+  return { ...origin, w: cols * pitchX - 1, h: rows * pitchY - 1, footprint: { cols, rows }, sourceCells }
+}
 export function detectStandardStashContainers(image) {
   const grid = image.width === CALIBRATED_STASH.width && image.height === CALIBRATED_STASH.height
     ? (() => {
