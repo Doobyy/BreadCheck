@@ -60,3 +60,17 @@
 
 .dev-footprint-warning{display:block;padding:7px 8px;border:1px solid #805b43;background:#241912;color:#e2a47a;font:9px 'DM Mono';letter-spacing:.06em}
 .dev-review-instructions{display:block;max-width:720px;margin-top:7px;line-height:1.5;letter-spacing:0;color:#aebbc6;font-size:10px}
+
+/* Manual multi-cell ownership painter for the library workshop */
+.dev-grid-painter{position:relative;width:100%;line-height:0;max-height:430px;background:#080e14}
+.dev-grid-painter>img{display:block;width:100%;height:auto;max-height:430px;object-fit:contain}
+.dev-grid-painter-cells{position:absolute;inset:0;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(5,1fr)}
+.dev-grid-painter-cells button{min-width:0;min-height:0;padding:0;border:1px solid #e4c47b66;border-radius:0;background:transparent;cursor:pointer}
+.dev-grid-painter-cells button:hover{outline:2px solid #fff;outline-offset:-2px;background:#ffffff22}
+.dev-cell-group-tools{display:flex;flex-direction:column;gap:8px;padding:12px;background:#0d1822;border:1px solid #293947}
+.dev-cell-group-tools>b{font:10px 'DM Mono';letter-spacing:.1em;color:#e2bd80}
+.dev-cell-group-tools>small{font-size:10px;line-height:1.45;color:#91a1af}
+.dev-cell-group-tools>div{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.dev-cell-group-tools button{min-width:34px;height:32px;padding:0 9px;border:1px solid var(--cell-group-color,#52616e);background:color-mix(in srgb,var(--cell-group-color,#52616e) 25%,#101b26);color:#fff;font:11px 'DM Mono';cursor:pointer}
+.dev-cell-group-tools button.active{outline:2px solid #fff;outline-offset:2px}
+.dev-cell-group-tools button:last-child{margin-left:auto}
