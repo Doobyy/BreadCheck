@@ -76,7 +76,11 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
     const beforeDistance = Math.hypot(center[0] - before[0], center[1] - before[1], center[2] - before[2])
     const afterDistance = Math.hypot(center[0] - after[0], center[1] - after[1], center[2] - after[2])
     const redGlow = center[0] > 105 && center[0] > center[1] * 1.35 && center[0] > center[2] * 1.35 && (center[0] - Math.max(center[1], center[2])) > 45
-    const isBorderBreak = !redGlow && borderDistance > 42 && beforeDistance < 75 && afterDistance < 75
+    // The two artwork pixels beside a real seam can legitimately have
+    // different colours (especially on detailed equipment art). Requiring
+    // both to match the seam pixel rejected genuine 2x2 items. The sustained
+    // interruption test below is the safeguard against isolated UI effects.
+    const isBorderBreak = !redGlow && borderDistance > 30
     if (isBorderBreak) {
       broken++
       run++
@@ -109,7 +113,7 @@ function mergeOccupiedCells(image, grid) {
         // Keep the threshold high enough to reject ordinary adjacent icons,
         // but allow genuine graphics whose transparent padding leaves part
         // of the internal seam visible (notably 2x2 equipment artwork).
-        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .65) {
+        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .35) {
           remaining.delete(key); queue.push(next)
         }
       }
