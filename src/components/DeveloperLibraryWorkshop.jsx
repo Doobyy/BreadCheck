@@ -245,7 +245,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
           {record.classification === 'custom' && <div className="dev-classify-fields">
             <label>MY ITEM GROUP<select value={record.customCategory || 'Other'} onChange={event => chooseCustomCategory(record, event.target.value)}><option value="Other">Other custom item</option><option value="Tablet">Tablet</option><option value="Waystone">Waystone</option></select></label>
             {record.customCategory === 'Tablet'
-              ? <input placeholder="Tablet type / name (e.g. Breach Tablet)" value={record.customVariant || ''} onChange={event => patch(record.id, { customVariant: event.target.value })}/>
+              ? <label>TABLET GROUP<select value={record.customVariant || ''} onChange={event => patch(record.id, { customVariant: event.target.value })}><option value="">Choose tablet group…</option>{['Temple', 'Abyss', 'Ritual', 'Breach', 'Expedition', 'Delirium', 'Precursor', 'Other'].map(group => <option key={group} value={group}>{group}</option>)}</select></label>
               : record.customCategory === 'Waystone'
                 ? <label>WAYSTONE TIER<select value={record.customVariant || 'Tier 1'} onChange={event => patch(record.id, { customVariant: event.target.value })}>{Array.from({length:16},(_,i)=> <option key={i+1} value={`Tier ${i+1}`}>Tier {i+1}</option>)}</select></label>
                 : <input placeholder="Custom item name" value={record.customName || ''} onChange={event => patch(record.id, { customName: event.target.value })}/>}
