@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammingDistance, rankTemplateCandidates, describeIcon, classifyRomanTier } from '../src/workers/matcher.worker.js'
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
-import { fingerprintDistance } from '../src/services/libraryBuilder.js'
+import { fingerprintDistance, detectStandardStashContainers } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
@@ -14,6 +14,32 @@ const pixels={width:3,height:2,data:new Uint8ClampedArray([255,0,0,255,0,0,0,255
 assert.equal(hammingDistance(differenceHash(pixels),differenceHash(pixels)),0)
 assert.equal(fingerprintDistance('101010', '101000'), 1)
 assert.equal(fingerprintDistance('101010', '000101'), 5)
+
+const makeCalibratedStash = () => {
+  const width = 527, height = 220, data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < data.length; i += 4) { data[i] = 18; data[i + 1] = 18; data[i + 2] = 18; data[i + 3] = 255 }
+  return { width, height, data }
+}
+const paintCell = (image, col, valueAt) => {
+  for (let y = 5; y < 38; y++) for (let x = 5; x < 38; x++) {
+    const value = valueAt(x, y), i = (y * image.width + col * 44 + x) * 4
+    image.data[i] = value; image.data[i + 1] = value; image.data[i + 2] = value
+  }
+}
+const separateItems = makeCalibratedStash()
+paintCell(separateItems, 0, x => 40 + x * 5)
+paintCell(separateItems, 1, x => 40 + x * 5)
+const separateDetections = detectStandardStashContainers(separateItems).containers
+assert.equal(separateDetections.length, 2, 'adjacent separate icons must not be merged into a false 2x1 item')
+assert.ok(separateDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
+const spanningItem = makeCalibratedStash()
+for (let col = 0; col < 2; col++) for (let y = 5; y < 38; y++) for (let x = 5; x < 38; x++) {
+  const globalX = col * 44 + x, value = 40 + globalX * 1.5, i = (y * spanningItem.width + globalX) * 4
+  spanningItem.data[i] = value; spanningItem.data[i + 1] = value; spanningItem.data[i + 2] = value
+}
+const spanningDetections = detectStandardStashContainers(spanningItem).containers
+assert.equal(spanningDetections.length, 1, 'continuous artwork crossing a cell seam should remain one item')
+assert.equal(spanningDetections[0].footprint.cols, 2)
 const ranked = rankTemplateCandidates([
   { item: { itemId: 'a', name: 'A' }, vector: [1, 0] },
   { item: { itemId: 'a', name: 'A second sample' }, vector: [.99, .01] },
