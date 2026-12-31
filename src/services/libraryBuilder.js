@@ -1,4 +1,4 @@
-import { detectStashGrid } from './scanner'
+import { detectStashGrid } from './scanner.js'
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 const luminance = (data, width, x, y) => {
