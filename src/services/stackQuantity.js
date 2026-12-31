@@ -42,8 +42,10 @@ export async function readStackQuantity(source, bounds) {
   const image = await loadImage(source)
   const x = Math.max(0, Math.round(bounds.x + 1))
   const y = Math.max(0, Math.round(bounds.y + 1))
-  const width = Math.max(1, Math.min(24, image.naturalWidth - x))
-  const height = Math.max(1, Math.min(16, image.naturalHeight - y))
+  const cellWidth = bounds.cellWidth || bounds.w || 44
+  const cellHeight = bounds.cellHeight || bounds.h || 44
+  const width = Math.max(1, Math.min(Math.round(cellWidth * .56), image.naturalWidth - x))
+  const height = Math.max(1, Math.min(Math.round(cellHeight * .38), image.naturalHeight - y))
   const canvas = document.createElement('canvas')
   const scale = 6
   canvas.width = width * scale
