@@ -61,18 +61,23 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
       return [data[i], data[i + 1], data[i + 2]]
     }
     const center = pixel(x, y)
+    const before = pixel(vertical ? x - 1 : x, vertical ? y : y - 1)
+    const after = pixel(vertical ? x + 1 : x, vertical ? y : y + 1)
     const references = linePositions
       .filter(pos => pos !== (vertical ? seamX : seamY))
       .map(pos => pixel(vertical ? pos : along, vertical ? along : pos))
     if (!references.length) continue
     const baseline = [0, 1, 2].map(channel => median(references.map(rgb => rgb[channel])))
     const borderDistance = Math.hypot(center[0] - baseline[0], center[1] - baseline[1], center[2] - baseline[2])
+    // A true multi-cell graphic continues across the seam: pixels immediately
+    // on either side should be reasonably similar. Independent neighbouring
+    // icons often create a strong colour/texture discontinuity at this point.
+    const crossSeamDistance = Math.hypot(before[0] - after[0], before[1] - after[1], before[2] - after[2])
     const redGlow = center[0] > 105 && center[0] > center[1] * 1.35 && center[0] > center[2] * 1.35 && (center[0] - Math.max(center[1], center[2])) > 45
-    // The two artwork pixels beside a real seam can legitimately have
-    // different colours (especially on detailed equipment art). Requiring
-    // both to match the seam pixel rejected genuine 2x2 items. The sustained
-    // interruption test below is the safeguard against isolated UI effects.
-    const isBorderBreak = !redGlow && borderDistance > 30
+    // Require both a border interruption and continuity of artwork across
+    // it. This avoids joining unrelated adjacent icons whose edge colours
+    // happen to make the one-pixel separator look interrupted.
+    const isBorderBreak = !redGlow && borderDistance > 30 && crossSeamDistance < 105
     if (isBorderBreak) {
       broken++
       run++
