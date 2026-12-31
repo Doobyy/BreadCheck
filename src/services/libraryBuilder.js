@@ -24,97 +24,19 @@ function regionVariance(image, rect) {
   return Math.max(0, sumSq / count - mean * mean) + saturation / count * 2
 }
 function hasArtwork(image, rect) { return regionVariance(image, rect) > 22 }
-function median(values) {
-  if (!values.length) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)]
-}
-function seamOcclusionCoverage(image, a, b, axis, grid) {
-  const { data, width, height } = image
-  const vertical = axis === 'vertical'
-  const start = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
-  const end = vertical ? Math.min(a.y + a.h, b.y + b.h) : Math.min(a.x + a.w, b.x + b.w)
-  const maxCol = Math.max(...grid.cells.map(cell => cell.col))
-  const maxRow = Math.max(...grid.cells.map(cell => cell.row))
-  const linePositions = vertical
-    ? Array.from({ length: maxCol }, (_, col) => {
-        const cell = grid.cells.find(item => item.row === 0 && item.col === col)
-        return cell.x + cell.w
-      })
-    : Array.from({ length: maxRow }, (_, row) => {
-        const cell = grid.cells.find(item => item.col === 0 && item.row === row)
-        return cell.y + cell.h
-      })
-  const seamX = vertical ? Math.min(a.x + a.w, b.x + b.w) : null
-  const seamY = vertical ? null : Math.min(a.y + a.h, b.y + b.h)
-  let occluded = 0, count = 0, run = 0, longestRun = 0
-  // Physical occlusion of the known stash divider is the only merge signal.
-  // Never compare artwork pixels on opposite sides: neighbouring items can
-  // have identical or nearly identical art and are still separate objects.
-  for (let p = start + (end - start) * .08; p < start + (end - start) * .92; p += 1) {
-    const along = Math.round(p)
-    const x = vertical ? seamX : along
-    const y = vertical ? along : seamY
-    if (x < 0 || x >= width || y < 0 || y >= height) continue
-    const i = (y * width + x) * 4
-    const center = [data[i], data[i + 1], data[i + 2]]
-    const references = linePositions
-      .filter(pos => pos !== (vertical ? seamX : seamY))
-      .map(pos => {
-        const index = (vertical ? along * width + pos : pos * width + along) * 4
-        return [data[index], data[index + 1], data[index + 2]]
-      })
-    if (!references.length) continue
-    const baseline = [0, 1, 2].map(channel => median(references.map(rgb => rgb[channel])))
-    const borderDistance = Math.hypot(center[0] - baseline[0], center[1] - baseline[1], center[2] - baseline[2])
-    const redGlow = center[0] > 105 &&
-      center[0] > center[1] * 1.35 &&
-      center[0] > center[2] * 1.35 &&
-      (center[0] - Math.max(center[1], center[2])) > 45
-    // A glow or uncertain separator pixel is not evidence of a shared item.
-    const isOccluded = !redGlow && borderDistance > 30
-    if (isOccluded) {
-      occluded++
-      run++
-      longestRun = Math.max(longestRun, run)
-    } else run = 0
-    count++
-  }
-  if (!count) return 0
-  const coverage = occluded / count
-  // Require the divider to be hidden over most of its usable length. A few
-  // touching pixels, similar colours, or matching neighbouring art cannot
-  // trigger a merge.
-  return coverage >= .72 && longestRun >= 18 ? coverage : 0
-}
-function mergeOccupiedCells(image, grid) {
-  const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
-  const remaining = new Set(occupied.map(cell => `${cell.row}:${cell.col}`))
-  const byKey = new Map(occupied.map(cell => [`${cell.row}:${cell.col}`, cell]))
-  const groups = []
-  while (remaining.size) {
-    const firstKey = remaining.values().next().value
-    remaining.delete(firstKey)
-    const queue = [byKey.get(firstKey)], group = []
-    while (queue.length) {
-      const cell = queue.shift()
-      group.push(cell)
-      for (const [dr, dc, axis] of [[-1, 0, 'horizontal'], [1, 0, 'horizontal'], [0, -1, 'vertical'], [0, 1, 'vertical']]) {
-        const key = `${cell.row + dr}:${cell.col + dc}`
-        if (!remaining.has(key)) continue
-        const next = byKey.get(key)
-        // A sustained border interruption is required, while allowing
-        // detailed multi-cell artwork to vary in colour across the seam.
-        if (seamOcclusionCoverage(image, cell, next, axis, grid) >= .72) {
-          remaining.delete(key); queue.push(next)
-        }
-      }
-    }
-    const x = Math.min(...group.map(c => c.x)), y = Math.min(...group.map(c => c.y))
-    const right = Math.max(...group.map(c => c.x + c.w)), bottom = Math.max(...group.map(c => c.y + c.h))
-    groups.push({ x, y, w: right - x, h: bottom - y, footprint: { cols: Math.max(...group.map(c => c.col)) - Math.min(...group.map(c => c.col)) + 1, rows: Math.max(...group.map(c => c.row)) - Math.min(...group.map(c => c.row)) + 1 }, source: 'stash-grid', confidence: .85, mergeEvidence: group.length > 1 ? 'stash-divider-occlusion' : 'single-cell' })
-  }
-  return groups
+function extractOccupiedCells(image, grid) {
+  // Library ingestion is deliberately atomic: never infer item ownership
+  // from artwork, divider colour, or neighbouring-cell similarity.
+  return grid.cells
+    .filter(cell => hasArtwork(image, cell))
+    .map(cell => ({
+      ...cell,
+      footprint: { cols: 1, rows: 1 },
+      source: 'stash-grid',
+      confidence: 1,
+      mergeEvidence: 'atomic-cell',
+      footprintStatus: 'unresolved'
+    }))
 }
 export function detectStandardStashContainers(image) {
   const grid = image.width === CALIBRATED_STASH.width && image.height === CALIBRATED_STASH.height
@@ -126,8 +48,20 @@ export function detectStandardStashContainers(image) {
         return { cells, pitch: 44, xLines: Array.from({length:13},(_,i)=>i*44), yLines: Array.from({length:6},(_,i)=>i*44), confidenceX:1, confidenceY:1 }
       })()
     : detectStashGrid(image, { minPitch: 24, maxPitch: 120 })
-  const containers = mergeOccupiedCells(image, grid)
-  return { containers, layout: { type: 'stash-grid', rows: 5, columns: 12, pitch: grid.cells[0]?.w || ((grid.xLines.at(-1) - grid.xLines[0]) / 12), confidenceX: grid.confidenceX, confidenceY: grid.confidenceY, xLines: grid.xLines, yLines: grid.yLines } }
+  const containers = extractOccupiedCells(image, grid)
+  return {
+    containers,
+    layout: {
+      type: 'stash-grid',
+      rows: 5,
+      columns: 12,
+      pitch: grid.cells[0]?.w || ((grid.xLines.at(-1) - grid.xLines[0]) / 12),
+      confidenceX: grid.confidenceX,
+      confidenceY: grid.confidenceY,
+      xLines: grid.xLines,
+      yLines: grid.yLines
+    }
+  }
 }
 function edgeMean(image, x1, y1, x2, y2, horizontal) {
   const { data, width, height } = image
