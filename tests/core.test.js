@@ -3,6 +3,7 @@ import { nonMaxSuppression, gateCandidate, tieBreakRoman, differenceHash, hammin
 import { buildRecognitionManifest, assignDetectionsToGrid, detectAxisGridLines, detectStashGrid } from '../src/services/scanner.js'
 import { fingerprintDistance, detectStandardStashContainers, getRecognitionCropRect, aspectFitRect, getFootprintCells, getFootprintBounds, resolveExistingLibraryMatch } from '../src/services/libraryBuilder.js'
 import { normalizePoeNinjaOverview, quoteItem, normalizeSnapshot, applyManualPriceOverride, loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../src/services/economy.js'
+import { MARKET_CATEGORIES, STASH_ITEM_CATEGORIES } from '../workers/poe2-market/worker.js'
 assert.equal(nonMaxSuppression([{x:0,y:0,w:10,h:10,score:.9},{x:1,y:1,w:10,h:10,score:.8}]).length,1)
 assert.equal(gateCandidate(.96,.90,.05,.82).accepted,true)
 assert.equal(gateCandidate(.96,.94,.05,.82).accepted,false)
@@ -150,6 +151,12 @@ assert.equal(manual.manualOverride,true)
 assert.equal(quoteItem(manual,'x').divineValue,2)
 
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'Currency' && x.kind === 'exchange'), true)
+assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'UniqueTablets' && x.kind === 'stash' && x.group === 'Atlas'), true)
+assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'PrecursorTablets' && x.kind === 'stash' && x.group === 'Atlas'), true)
+assert.equal(POE2_MARKET_CATEGORIES.filter(x => x.group === 'Equipment').length, 7)
+assert.deepEqual(STASH_ITEM_CATEGORIES, ['UniqueWeapons','UniqueArmours','UniqueAccessories','UniqueFlasks','UniqueCharms','UniqueJewels','UniqueSanctumRelics','UniqueTablets','PrecursorTablets'])
+assert.ok(MARKET_CATEGORIES.includes('Currency'))
+assert.ok(!MARKET_CATEGORIES.includes('UniqueWeapons'))
 assert.equal(POE2_MARKET_CATEGORIES.some(x => x.type === 'UniqueWeapons'), false)
 const parsedMarketEntries = [
   { id: 'greater-exalted-orb', name: 'Greater Exalted Orb', baseType: 'Exalted Orb', primaryValue: 0.1, priced: true },
