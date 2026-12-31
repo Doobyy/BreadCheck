@@ -7,6 +7,8 @@ import { readStackQuantity } from '../services/stackQuantity'
 const uid = () => crypto.randomUUID()
 const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file) })
 const TYPES = [{ value: 'unclassified', label: 'Unknown / unclassified' }, { value: 'linked', label: 'Recognized existing identity' }, { value: 'ninja', label: 'Choose a PoE Ninja economy item' }, { value: 'custom', label: 'Custom item' }, { value: 'ignore', label: 'Ignore' }]
+const isTabletNinjaCategory = type => type === 'UniqueTablets' || type === 'PrecursorTablets'
+const isTabletIdentity = identity => identity?.category === 'Tablet' || isTabletNinjaCategory(identity?.category)
 export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const fileRef = useRef(null)
   const captureVideoRef = useRef(null)
@@ -146,7 +148,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         // Tablets are saved with the uses-remaining strip trimmed from the right.
         // Compare tablet library samples against the same trimmed source crop,
         // while all other identities continue using the standard crop.
-        const hasTabletSamples = knownRecords.some(record => record.identity?.category === 'Tablet')
+        const hasTabletSamples = knownRecords.some(record => isTabletIdentity(record.identity))
         const tabletFingerprint = hasTabletSamples
           ? await fingerprintImage(await makeRecognitionCrop(screenshot, bounds, { rightInset: 17 }))
           : null
@@ -156,7 +158,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
           .map(record => ({
             record,
             distance: fingerprintDistance(
-              record.identity?.category === 'Tablet' ? tabletFingerprint : fingerprint,
+              isTabletIdentity(record.identity) ? tabletFingerprint : fingerprint,
               record.fingerprint
             )
           }))
@@ -168,7 +170,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         return {
           id: uid(), bounds, source: bounds.source, confidence: bounds.confidence, footprint: bounds.footprint || null,
           footprintStatus: 'confirmed', footprintSelection: bounds.manualGroup ? `${bounds.footprint.cols}x${bounds.footprint.rows}` : '',
-          crop, fingerprint, stackQuantity: stackRead.quantity, stackQuantityRaw: stackRead.raw, stackQuantityConfidence: stackRead.confidence, stackQuantityStatus: stackRead.status, stackQuantityError: stackRead.error || '', classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
+          crop, fingerprint, standardCrop: crop, standardFingerprint: fingerprint, stackQuantity: stackRead.quantity, stackQuantityRaw: stackRead.raw, stackQuantityConfidence: stackRead.confidence, stackQuantityStatus: stackRead.status, stackQuantityError: stackRead.error || '', classification: priorIgnore ? 'ignore' : priorIdentity ? 'linked' : 'unclassified',
           ignoreReason: priorIgnore ? (priorIgnore.record.identity.reason || 'Previously ignored visual match') : '',
           matchedIgnoreId: priorIgnore?.record.id || null,
           matchedRecordId: priorIdentity?.record.id || null,
@@ -225,9 +227,11 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     }
     const crop = await makeRecognitionCrop(screenshot, bounds)
     const fingerprint = await fingerprintImage(crop)
+    const tabletCrop = record.tabletCrop || (isTabletNinjaCategory(record.ninjaType) ? await makeRecognitionCrop(screenshot, bounds, { rightInset: 17 }) : null)
+    const tabletFingerprint = tabletCrop ? await fingerprintImage(tabletCrop) : null
     const coveredIds = covered.filter(item => item.id !== record.id).map(item => item.id)
     setRecords(current => current.map(item => {
-      if (item.id === record.id) return { ...item, bounds, footprint: { cols, rows }, footprintStatus: 'confirmed', footprintSelection: value, crop, fingerprint, absorbedCellIds: coveredIds }
+      if (item.id === record.id) return { ...item, bounds, footprint: { cols, rows }, footprintStatus: 'confirmed', footprintSelection: value, crop: isTabletNinjaCategory(item.ninjaType) && tabletCrop ? tabletCrop : crop, fingerprint: isTabletNinjaCategory(item.ninjaType) && tabletFingerprint ? tabletFingerprint : fingerprint, standardCrop: crop, standardFingerprint: fingerprint, tabletCrop, tabletFingerprint, absorbedCellIds: coveredIds }
       if (item.absorbedBy === record.id || coveredIds.includes(item.id)) return { ...item, absorbedBy: coveredIds.includes(item.id) ? record.id : null }
       return item
     }))
@@ -239,8 +243,22 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     const fingerprint = await fingerprintImage(crop)
     patch(record.id, { customCategory: category, ...defaults, crop, fingerprint })
   }
-  function chooseNinjaType(record, type) {
-    patch(record.id, { ninjaType: type, ninjaId: '', ninjaName: '' })
+  async function chooseNinjaType(record, type) {
+    // Ninja stash tablet art includes a right-side uses strip that is not part
+    // of the stable item artwork. Save/match the same right-trimmed crop used
+    // by the scanner's curated-library anchor; keep the standard crop too so
+    // changing back to another category never contaminates its template.
+    let crop = record.standardCrop || record.crop
+    let fingerprint = record.standardFingerprint || record.fingerprint
+    let tabletCrop = record.tabletCrop || null
+    let tabletFingerprint = record.tabletFingerprint || null
+    if (isTabletNinjaCategory(type)) {
+      tabletCrop = tabletCrop || await makeRecognitionCrop(screenshot, record.bounds, { rightInset: 17 })
+      tabletFingerprint = tabletFingerprint || await fingerprintImage(tabletCrop)
+      crop = tabletCrop
+      fingerprint = tabletFingerprint
+    }
+    patch(record.id, { ninjaType: type, ninjaId: '', ninjaName: '', crop, fingerprint, standardCrop: record.standardCrop || record.crop, standardFingerprint: record.standardFingerprint || record.fingerprint, tabletCrop, tabletFingerprint })
     loadMarket(type)
   }
   function chooseNinja(record, id) {
