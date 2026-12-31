@@ -43,7 +43,7 @@ export function describeIcon(imageData,region={x:0,y:0,width:imageData.width,hei
   const side=16,points=[]
   for(let y=0;y<side;y++)for(let x=0;x<side;x++){
     const u=.06+.88*(x+.5)/side,v=.06+.88*(y+.5)/side
-    if((u<.34&&v<.34)||(u>.66&&v>.66))continue
+    if((u<.42&&v<.42)||(u>.58&&v>.58))continue
     points.push({u,v})
   }
   const rgb=points.map(({u,v})=>sampleRgb(imageData,u,v,region))
