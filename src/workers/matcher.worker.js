@@ -78,8 +78,8 @@ function canonicalCandidateKey(item){
   // Library records can have different internal IDs while describing the
   // same in-game item. Collapse those duplicate labels, but keep tiers and
   // gem levels distinct because they are meaningful item identities.
-  const name=String(item.name||item.baseType||item.itemId||item.id||'').trim().toLowerCase().replace(/\\s+/g,' ')
-  const variant=String(item.variant||'').trim().toLowerCase().replace(/\\s+/g,' ')
+  const name=String(item.name||item.baseType||item.itemId||item.id||'').trim().toLowerCase().replace(/\s+/g,' ')
+  const variant=String(item.variant||'').trim().toLowerCase().replace(/\s+/g,' ')
   const tier=item.tier??''
   return [name,variant,tier].join('|')
 }
