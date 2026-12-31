@@ -52,9 +52,9 @@ export function buildRecognitionManifest(items,samples,libraryRecords=[]) {
     if(!item&&identity.itemId) item=items.find(candidate=>candidate.settings?.enabled!==false&&candidate.marketLink?.itemId===identity.itemId)
     return item||null
   }
-  const curated=libraryRecords.filter(record=>record.crop&&record.identity&&record.footprintStatus==='confirmed'&&(record.footprint?.cols||1)===1&&(record.footprint?.rows||1)===1).flatMap(record=>{
+  const curated=libraryRecords.filter(record=>record.crop&&record.identity&&record.footprintStatus==='confirmed').flatMap(record=>{
     const item=resolveLibraryItem(record)
-    return item?[{id:`curated:${record.id}`,itemId:item.id,name:item.name,dataUrl:record.crop,sourceType:'curated-library',variant:item.variant||record.identity.variant||'',romanNumeralGroup:item.romanNumeralGroup||null}]:[]
+    return item?[{id:`curated:${record.id}`,itemId:item.id,name:item.name,dataUrl:record.crop,sourceType:'curated-library',variant:item.variant||record.identity.variant||'',romanNumeralGroup:item.romanNumeralGroup||null,footprintCols:record.footprint?.cols||1,footprintRows:record.footprint?.rows||1}]:[]
   })
   return [...samplesManifest,...curated].concat(items.filter(item=>item.settings?.enabled!==false&&item.ninjaIcon).map(item=>({
     id:`ninja:${item.id}`,itemId:item.id,name:item.name,
@@ -145,17 +145,27 @@ function cellHasContent(imageData,cell) {
   return variance>190||(mean>42&&saturation/count>16)
 }
 export function assignDetectionsToGrid(imageData,detections,grid) {
-  const matched=new Map()
-  for(const detection of detections||[]){
+  const ordered=[...(detections||[])].sort((a,b)=>(b.score||0)-(a.score||0))
+  const matched=new Map(),covered=new Set()
+  for(const detection of ordered){
     const index=Number.isInteger(detection.cellIndex)?detection.cellIndex:-1
-    if(index<0||index>=grid.cells.length)continue
-    const previous=matched.get(index);if(!previous||detection.score>previous.score)matched.set(index,detection)
+    if(index<0||index>=grid.cells.length||covered.has(index)||matched.has(index))continue
+    const cols=detection.footprint?.cols||1,rows=detection.footprint?.rows||1
+    const origin=grid.cells[index],row=origin.row,col=origin.col
+    if(row+rows>grid.rows||col+cols>grid.cols)continue
+    const footprintCells=[]
+    for(let r=row;r<row+rows;r++)for(let c=col;c<col+cols;c++)footprintCells.push(r*grid.cols+c)
+    if(footprintCells.some(cellIndex=>covered.has(cellIndex)))continue
+    const last=grid.cells[footprintCells.at(-1)]
+    matched.set(index,{...detection,bounds:{x:origin.x,y:origin.y,w:last.x+last.w-origin.x,h:last.y+last.h-origin.y},footprint:{cols,rows}})
+    footprintCells.slice(1).forEach(cellIndex=>covered.add(cellIndex))
   }
   const slots=[]
   for(let index=0;index<grid.cells.length;index++){
+    if(covered.has(index))continue
     const cell=grid.cells[index],detection=matched.get(index)
     if(!detection&&!cellHasContent(imageData,cell))continue
-    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,status:detection?.status||'unknown',bounds:cell,matchName:detection?.name||'',candidateName:detection?.candidateName||'',topCandidates:detection?.topCandidates||[],tier:detection?.tier||'',tierConfidence:detection?.tierConfidence||0,diagnosticScore:detection?.score||0,candidateMargin:detection?.margin||0,secondCandidateScore:detection?.secondScore||0})
+    slots.push({id:`${cell.row+1}-${cell.col+1}`,slot:`${cell.row+1}:${cell.col+1}`,itemId:detection?.itemId||'',qty:'',identityConfidence:detection?.score||0,quantityConfidence:0,quantityStatus:'none',quantityRaw:'',status:detection?.status||'unknown',bounds:detection?.bounds||cell,footprint:detection?.footprint||{cols:1,rows:1},matchName:detection?.name||'',candidateName:detection?.candidateName||'',topCandidates:detection?.topCandidates||[],tier:detection?.tier||'',tierConfidence:detection?.tierConfidence||0,diagnosticScore:detection?.score||0,candidateMargin:detection?.margin||0,secondCandidateScore:detection?.secondScore||0})
   }
   return slots
 }
@@ -168,8 +178,19 @@ export async function recognizeStash({image,items,samples,libraryRecords=[],onPr
   // Only send occupied cells to the matcher. Previously all 60 grid cells
   // were compared against the entire library, including empty slots.
   const occupiedCells=grid.cells.flatMap((cell,cellIndex)=>cellHasContent(imageData,cell)?[{...cell,cellIndex}]:[])
-  onProgress?.(`Matching ${occupiedCells.length} occupied cells against the Library…`)
-  const result=await runMatcher({type:'detect',imageData,manifest,cells:occupiedCells,settings:{cdnThreshold:.90,minMargin:.12,minCandidateScore:.60}})
+  // Build candidate windows for each footprint represented in the curated
+  // library. Multi-cell items are matched as one rectangle, not as fragments.
+  const footprints=[...new Map(manifest.map(item=>[`${item.footprintCols||1}x${item.footprintRows||1}`,{cols:item.footprintCols||1,rows:item.footprintRows||1}])).values()]
+  const matcherCells=footprints.flatMap(({cols,rows})=>{
+    const candidates=[]
+    for(let row=0;row<=grid.rows-rows;row++)for(let col=0;col<=grid.cols-cols;col++){
+      const origin=row*grid.cols+col,first=grid.cells[origin],last=grid.cells[(row+rows-1)*grid.cols+col+cols-1]
+      candidates.push({x:first.x,y:first.y,w:last.x+last.w-first.x,h:last.y+last.h-first.y,row,col,cellIndex:origin,footprint:{cols,rows}})
+    }
+    return candidates
+  }).filter(cell=>cell.footprint.cols===1&&cell.footprint.rows===1?occupiedCells.some(item=>item.cellIndex===cell.cellIndex):true)
+  onProgress?.(`Matching ${occupiedCells.length} occupied cells and ${matcherCells.length-occupiedCells.length} multi-cell candidate windows against the Library…`)
+  const result=await runMatcher({type:'detect',imageData,manifest,cells:matcherCells,settings:{cdnThreshold:.90,minMargin:.12,minCandidateScore:.60}})
   const slots=assignDetectionsToGrid(imageData,result.detections||[],grid)
   // Quantity is read from the original screenshot, never from the cropped
   // library artwork. Run it only for cells with a recognized identity.
