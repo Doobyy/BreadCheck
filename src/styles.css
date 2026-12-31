@@ -49,3 +49,7 @@
 .dev-saved-panel{margin-top:0}.dev-saved-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:15px 22px;color:#8192a0;font-size:10px}
 .dev-saved-toolbar label{min-width:160px}.dev-saved-list{padding:0 22px 18px}.dev-saved-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #263541}.dev-saved-row img{width:54px;height:44px;object-fit:contain;background:#080e14;border:1px solid #2a3946;padding:4px}.dev-saved-row div{flex:1;min-width:0}.dev-saved-row b,.dev-saved-row small{display:block}.dev-saved-row b{font-size:12px}.dev-saved-row small{margin-top:4px;letter-spacing:0;color:#778998}
 @media(max-width:760px){.dev-input-area{grid-template-columns:1fr}.dev-review-head{align-items:flex-start}}
+
+/* Direct, calibrated monitor capture for the developer library workshop */
+.dev-screen-capture{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 22px;border-bottom:1px solid #293947;background:#0d1822}
+.dev-screen-capture>div:first-child{display:flex;flex-direction:column;gap:5px}.dev-screen-capture b{font:10px 'DM Mono';letter-spacing:.1em;color:#e2bd80}.dev-screen-capture small{font-size:10px;letter-spacing:0;color:#8293a1}.dev-screen-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.dev-capture-video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
