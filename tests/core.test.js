@@ -58,6 +58,21 @@ for (let y = 10; y < 33; y++) for (let globalX = 5; globalX < 82; globalX++) {
 const spanningDetections = detectStandardStashContainers(spanningItem).containers
 assert.equal(spanningDetections.length, 1, 'continuous artwork crossing a cell seam should remain one item')
 assert.equal(spanningDetections[0].footprint.cols, 2)
+const spanningBoots = makeCalibratedStash()
+for (let y = 5; y < 82; y++) for (let x = 5; x < 82; x++) {
+  // A single continuous 2x2 equipment graphic crosses both internal seams.
+  const value = 45 + ((x * 3 + y * 2) % 150), i = (y * spanningBoots.width + x) * 4
+  spanningBoots.data[i] = value; spanningBoots.data[i + 1] = value; spanningBoots.data[i + 2] = value
+}
+const bootsDetections = detectStandardStashContainers(spanningBoots).containers
+assert.equal(bootsDetections.length, 1, 'a continuous 2x2 boots graphic must not be split into four 1x1 items')
+assert.deepEqual(bootsDetections[0].footprint, { cols: 2, rows: 2 })
+const standardCropRect = getRecognitionCropRect({ x: 0, y: 0, w: 43, h: 43 })
+const tabletCropRect = getRecognitionCropRect({ x: 0, y: 0, w: 43, h: 43 }, { rightInset: 17 })
+assert.deepEqual({ w: standardCropRect.w, h: standardCropRect.h }, { w: 37, h: 26 })
+assert.deepEqual({ w: tabletCropRect.w, h: tabletCropRect.h }, { w: 23, h: 26 })
+const tabletFit = aspectFitRect(tabletCropRect.w, tabletCropRect.h, 9, 8)
+assert.ok(Math.abs(tabletFit.w / tabletFit.h - 23 / 26) < 1e-9, 'tablet fingerprints must preserve the cropped aspect ratio')
 const ranked = rankTemplateCandidates([
   { item: { itemId: 'a', name: 'A' }, vector: [1, 0] },
   { item: { itemId: 'a', name: 'A second sample' }, vector: [.99, .01] },
