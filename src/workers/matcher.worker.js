@@ -195,20 +195,36 @@ async function prepareTemplates(manifest,cells=[]){
   preparedCache=usable
   return usable
 }
+export function getTemplatePatchRect(cell, templateWidth, templateHeight, sourceType='') {
+  // Library Builder crops are not centered: they always start 3px inside the
+  // left border and 14px below the top border. Tablet crops only shorten the
+  // right edge further, so their narrower templates must keep this same
+  // top-left anchor instead of being re-centered in the stash cell.
+  if(sourceType==='curated-library') return {
+    x:Math.round(cell.x+3), y:Math.round(cell.y+14),
+    w:templateWidth, h:templateHeight
+  }
+  return {
+    x:Math.round(cell.x+(cell.w-templateWidth)/2),
+    y:Math.round(cell.y+(cell.h-templateHeight)/2),
+    w:templateWidth, h:templateHeight
+  }
+}
 function matchCell(data,width,height,cell,index,groups,threshold,margin,settingsCandidateFloor=.42){
   const bestByItem=new Map()
   const maxDx=Math.max(1,Math.round(cell.w*.055)),maxDy=Math.max(1,Math.round(cell.h*.055))
   const offsets=[[0,0],[-maxDx,0],[maxDx,0],[0,-maxDy],[0,maxDy]]
   const patch={data,width,height}
   for(const group of groups){
-    const {tw,th,templates}=group
+    const {tw,th,templates,anchor}=group
     if(tw>cell.w||th>cell.h)continue
-    const centerX=Math.round(cell.x+(cell.w-tw)/2),centerY=Math.round(cell.y+(cell.h-th)/2)
-    // Compute each screenshot patch descriptor once per image size, then
-    // reuse it for every catalogue entry with those dimensions.
+    const base=getTemplatePatchRect(cell,tw,th,anchor)
+    // Compute screenshot descriptors at the same crop anchor used when the
+    // template was created. Centering a right-trimmed Tablet crop shifts it
+    // horizontally and vertically, making unrelated catalogue icons win.
     const patches=[]
     for(const [dx,dy] of offsets){
-      const x=centerX+dx,y=centerY+dy
+      const x=base.x+dx,y=base.y+dy
       if(x>=0&&y>=0&&x+tw<=width&&y+th<=height)patches.push(descriptor(patch,x,y,tw,th))
     }
     if(!patches.length)continue
@@ -246,8 +262,9 @@ async function detect(imageData,manifest=[],cells=[],settings={}){
   if(!templates.length)return {detections:[],warning:'No usable Library images could be decoded.'}
   const grouped=new Map()
   for(const template of templates){
-    const key=template.width+'x'+template.height
-    if(!grouped.has(key))grouped.set(key,{tw:template.width,th:template.height,templates:[]})
+    const anchor=template.item.sourceType==='curated-library'?'curated-library':'center'
+    const key=template.width+'x'+template.height+':'+anchor
+    if(!grouped.has(key))grouped.set(key,{tw:template.width,th:template.height,anchor,templates:[]})
     grouped.get(key).templates.push(template)
   }
   const groups=[...grouped.values()]
