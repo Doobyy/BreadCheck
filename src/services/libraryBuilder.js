@@ -213,3 +213,25 @@ export function fingerprintDistance(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) distance++
   return distance
 }
+
+
+// A 64-bit difference hash tolerates small crop and scale variations. Automatic
+// linking is allowed at a wider distance, but only with a clear lead over the
+// next distinct identity so similar-looking items remain reviewable.
+export const LIBRARY_MATCH_AUTO_LINK_DISTANCE = 8
+export const LIBRARY_MATCH_SUGGEST_DISTANCE = 12
+export const LIBRARY_MATCH_MIN_LEAD = 2
+export function resolveExistingLibraryMatch(matches = []) {
+  const bestMatch = matches[0] || null
+  if (!bestMatch) return { bestMatch: null, runnerUp: null, priorIgnore: null, confidentMatch: null, suggestedMatch: null }
+  const identityKey = match => match.record.classification === 'ignore'
+    ? 'ignore'
+    : JSON.stringify(match.record.identity || { id: match.record.id })
+  const bestKey = identityKey(bestMatch)
+  const runnerUp = matches.find(match => identityKey(match) !== bestKey) || null
+  const hasClearLead = !runnerUp || runnerUp.distance - bestMatch.distance >= LIBRARY_MATCH_MIN_LEAD
+  const priorIgnore = bestMatch.distance <= 10 && bestMatch.record.classification === 'ignore' ? bestMatch : null
+  const confidentMatch = !priorIgnore && bestMatch.distance <= LIBRARY_MATCH_AUTO_LINK_DISTANCE && hasClearLead ? bestMatch : null
+  const suggestedMatch = !priorIgnore && !confidentMatch && bestMatch.distance <= LIBRARY_MATCH_SUGGEST_DISTANCE ? bestMatch : null
+  return { bestMatch, runnerUp, priorIgnore, confidentMatch, suggestedMatch }
+}
