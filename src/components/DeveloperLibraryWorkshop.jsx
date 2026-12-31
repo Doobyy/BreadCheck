@@ -227,8 +227,8 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     }
     const crop = await makeRecognitionCrop(screenshot, bounds)
     const fingerprint = await fingerprintImage(crop)
-    const tabletCrop = record.tabletCrop || (isTabletNinjaCategory(record.ninjaType) ? await makeRecognitionCrop(screenshot, bounds, { rightInset: 17 }) : null)
-    const tabletFingerprint = tabletCrop ? await fingerprintImage(tabletCrop) : null
+    const tabletCrop = await makeRecognitionCrop(screenshot, bounds, { rightInset: 17 })
+    const tabletFingerprint = await fingerprintImage(tabletCrop)
     const coveredIds = covered.filter(item => item.id !== record.id).map(item => item.id)
     setRecords(current => current.map(item => {
       if (item.id === record.id) return { ...item, bounds, footprint: { cols, rows }, footprintStatus: 'confirmed', footprintSelection: value, crop: isTabletNinjaCategory(item.ninjaType) && tabletCrop ? tabletCrop : crop, fingerprint: isTabletNinjaCategory(item.ninjaType) && tabletFingerprint ? tabletFingerprint : fingerprint, standardCrop: crop, standardFingerprint: fingerprint, tabletCrop, tabletFingerprint, absorbedCellIds: coveredIds }
