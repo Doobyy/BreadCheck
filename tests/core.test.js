@@ -32,6 +32,13 @@ paintCell(separateItems, 1, x => 40 + x * 5)
 const separateDetections = detectStandardStashContainers(separateItems).containers
 assert.equal(separateDetections.length, 2, 'adjacent separate icons must not be merged into a false 2x1 item')
 assert.ok(separateDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
+const threeAdjacentItems = makeCalibratedStash()
+paintCell(threeAdjacentItems, 0, x => 40 + x * 5)
+paintCell(threeAdjacentItems, 1, x => 210 - x * 4)
+paintCell(threeAdjacentItems, 2, x => 55 + x * 3)
+const threeAdjacentDetections = detectStandardStashContainers(threeAdjacentItems).containers
+assert.equal(threeAdjacentDetections.length, 3, 'three neighbouring 1x1 icons must not become one false 3x1 item')
+assert.ok(threeAdjacentDetections.every(item => item.footprint.cols === 1 && item.footprint.rows === 1))
 const redGlowItems = makeCalibratedStash()
 paintCell(redGlowItems, 0, x => 40 + x * 5)
 paintCell(redGlowItems, 1, x => 40 + x * 5)
