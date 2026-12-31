@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getBuilderRecords, saveBuilderRecord, saveBuilderRecords } from '../services/db'
-import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance, getFootprintBounds, resolveExistingLibraryMatch } from '../services/libraryBuilder'
+import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance, getFootprintBounds, resolveExistingLibraryMatch, isTabletLibraryCategory } from '../services/libraryBuilder'
 import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/economy'
 import { readStackQuantity } from '../services/stackQuantity'
 
 const uid = () => crypto.randomUUID()
 const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file) })
 const TYPES = [{ value: 'unclassified', label: 'Unknown / unclassified' }, { value: 'linked', label: 'Recognized existing identity' }, { value: 'ninja', label: 'Choose a PoE Ninja economy item' }, { value: 'custom', label: 'Custom item' }, { value: 'ignore', label: 'Ignore' }]
-const isTabletNinjaCategory = type => type === 'UniqueTablets' || type === 'PrecursorTablets'
-const isTabletIdentity = identity => identity?.category === 'Tablet' || isTabletNinjaCategory(identity?.category)
+const isTabletNinjaCategory = isTabletLibraryCategory
+const isTabletIdentity = identity => isTabletLibraryCategory(identity?.category)
 export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const fileRef = useRef(null)
   const captureVideoRef = useRef(null)
