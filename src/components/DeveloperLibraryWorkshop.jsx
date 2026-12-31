@@ -142,8 +142,14 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   }
   function patch(id, changes) { setRecords(current => current.map(record => record.id === id ? { ...record, ...changes } : record)) }
   function chooseType(record, classification) {
-    patch(record.id, { classification, ninjaType: classification === 'ninja' ? (record.ninjaType || 'Currency') : '', ninjaId: '', ninjaName: '', customName: '', manualPrice: '', manualCurrency: 'divine', linkedIdentity: classification === 'linked' ? (record.linkedIdentity || record.suggestedIdentity || null) : null })
+    patch(record.id, { classification, ninjaType: classification === 'ninja' ? (record.ninjaType || 'Currency') : '', ninjaId: '', ninjaName: '', customName: '', customVariant: '', customCategory: 'Other', manualPrice: '', manualCurrency: 'divine', linkedIdentity: classification === 'linked' ? (record.linkedIdentity || record.suggestedIdentity || null) : null })
     if (classification === 'ninja') loadMarket(record.ninjaType || 'Currency')
+  }
+  async function chooseCustomCategory(record, category) {
+    const defaults = category === 'Tablet' ? { customName: 'Tablet', customVariant: '' } : category === 'Waystone' ? { customName: 'Waystone', customVariant: 'Tier 1' } : { customName: '', customVariant: '' }
+    const crop = await makeRecognitionCrop(screenshot, record.bounds, { rightInset: category === 'Tablet' ? 17 : 3 })
+    const fingerprint = await fingerprintImage(crop)
+    patch(record.id, { customCategory: category, ...defaults, crop, fingerprint })
   }
   function chooseNinjaType(record, type) {
     patch(record.id, { ninjaType: type, ninjaId: '', ninjaName: '' })
@@ -163,10 +169,10 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         : record.classification === 'ninja'
         ? { type: 'ninja', category: record.ninjaType, itemId: record.ninjaId, name: record.ninjaName, variant: record.ninjaVariant || '', baseType: record.ninjaBaseType || '', detailsId: record.ninjaDetailsId || '' }
         : record.classification === 'custom'
-          ? { type: 'custom', name: record.customName.trim(), category: record.customCategory || 'Custom', manualPrice: record.manualPrice === '' ? null : Number(record.manualPrice), manualCurrency: record.manualCurrency || 'divine' }
+          ? { type: 'custom', name: record.customCategory === 'Tablet' ? 'Tablet' : record.customCategory === 'Waystone' ? 'Waystone' : record.customName.trim(), category: record.customCategory || 'Other', variant: record.customVariant || '', manualPrice: record.manualPrice === '' ? null : Number(record.manualPrice), manualCurrency: record.manualCurrency || 'divine' }
           : { type: 'ignore', reason: record.ignoreReason || '' }
     }))
-    const invalid = payload.find(record => record.classification === 'linked' && !record.identity || record.classification === 'ninja' && !record.identity.itemId || record.classification === 'custom' && !record.identity.name)
+    const invalid = payload.find(record => record.classification === 'linked' && !record.identity || record.classification === 'ninja' && !record.identity.itemId || record.classification === 'custom' && !record.identity.name || record.classification === 'custom' && record.identity.category === 'Tablet' && !record.identity.variant)
     if (invalid) { setNotice('Every Ninja item needs a listing selection, and every custom item needs a name.'); return }
     await saveBuilderRecords(payload)
     setSaved(current => [...payload, ...current])
@@ -237,8 +243,13 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
             </select>
           </div>}
           {record.classification === 'custom' && <div className="dev-classify-fields">
-            <input placeholder="Custom item name (e.g. Tablet)" value={record.customName || ''} onChange={event => patch(record.id, { customName: event.target.value })}/>
-            <input placeholder="Optional category" value={record.customCategory || ''} onChange={event => patch(record.id, { customCategory: event.target.value })}/>
+            <label>MY ITEM GROUP<select value={record.customCategory || 'Other'} onChange={event => chooseCustomCategory(record, event.target.value)}><option value="Other">Other custom item</option><option value="Tablet">Tablet</option><option value="Waystone">Waystone</option></select></label>
+            {record.customCategory === 'Tablet'
+              ? <input placeholder="Tablet type / name (e.g. Breach Tablet)" value={record.customVariant || ''} onChange={event => patch(record.id, { customVariant: event.target.value })}/>
+              : record.customCategory === 'Waystone'
+                ? <label>WAYSTONE TIER<select value={record.customVariant || 'Tier 1'} onChange={event => patch(record.id, { customVariant: event.target.value })}>{Array.from({length:16},(_,i)=> <option key={i+1} value={`Tier ${i+1}`}>Tier {i+1}</option>)}</select></label>
+                : <input placeholder="Custom item name" value={record.customName || ''} onChange={event => patch(record.id, { customName: event.target.value })}/>}
+            <small>{record.customCategory === 'Tablet' ? 'Tablet crop uses an extended right trim to remove the stack-count overlay.' : 'Custom classification is stored separately from PoE Ninja economy identities.'}</small>
             <div className="dev-price-row"><input type="number" min="0" step="any" placeholder="Manual price (optional)" value={record.manualPrice ?? ''} onChange={event => patch(record.id, { manualPrice: event.target.value })}/><select value={record.manualCurrency || 'divine'} onChange={event => patch(record.id, { manualCurrency: event.target.value })}><option value="divine">Divine</option><option value="exalted">Exalted</option><option value="chaos">Chaos</option></select></div>
           </div>}
           {record.classification === 'ignore' && <input placeholder="Optional reason (e.g. section decoration)" value={record.ignoreReason || ''} onChange={event => patch(record.id, { ignoreReason: event.target.value })}/>}
