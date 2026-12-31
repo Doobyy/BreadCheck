@@ -97,8 +97,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setBusy(true); setRecords([]); setNotice('Detecting item containers and generating standardized crops…')
     try {
       const result = await detectLibraryContainers(screenshot, mode)
-      // Atomic 1x1 crops may only auto-match verified 1x1 library samples.
-      // Multi-cell identities must wait until the user confirms the candidate footprint.
+      // Match crops only against saved samples with the same manually defined footprint.
       const knownRecords = saved.filter(record => record.fingerprint && record.identity)
       let sourceContainers = result.containers
       let invalidGroups = []
@@ -131,7 +130,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
           ...result.containers.filter(item => !consumed.has(`${item.row}:${item.col}`)),
           ...groupedBounds
         ]
-        if (invalidGroups.length) setNotice(`Groups ${invalidGroups.join(', ')} are not complete rectangles or lack a detected top-left cell. Their cells remain separate crops; make each group a filled rectangle.`)
+        if (invalidGroups.length) setNotice(`Groups ${invalidGroups.join(', ')} are not complete rectangles. Their cells remain separate crops; make each group a filled rectangle.`)
       }
       const next = await Promise.all(sourceContainers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
