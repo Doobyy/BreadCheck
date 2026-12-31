@@ -113,6 +113,14 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     await saveBuilderRecord(next)
     setSaved(current => current.map(item => item.id === record.id ? next : item))
   }
+  function exportLibrary() {
+    const payload = { format: 'breadcheck-curated-library-v1', exportedAt: new Date().toISOString(), records: saved }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url; anchor.download = 'breadcheck-library-' + profile + '.json'
+    anchor.click(); URL.revokeObjectURL(url)
+  }
   async function removeSaved(id) {
     const { deleteBuilderRecord } = await import('../services/db')
     await deleteBuilderRecord(id)
@@ -163,7 +171,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       </div>}
     </div>
     <div className="panel dev-saved-panel">
-      <div className="panel-head"><div><small>INDEXEDDB · LOCAL ONLY</small><h2>Saved workshop records ({saved.length})</h2></div><button className="ghost" onClick={() => setShowSaved(value => !value)}>{showSaved ? 'HIDE SAVED' : 'SHOW SAVED'}</button></div>
+      <div className="panel-head"><div><small>INDEXEDDB · LOCAL ONLY</small><h2>Saved workshop records ({saved.length})</h2></div><div className="toolbar"><button className="ghost" onClick={exportLibrary} disabled={!saved.length}>EXPORT LIBRARY JSON</button><button className="ghost" onClick={() => setShowSaved(value => !value)}>{showSaved ? 'HIDE SAVED' : 'SHOW SAVED'}</button></div></div>
       {showSaved && <><div className="dev-saved-toolbar"><label>FILTER<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option>{TYPES.filter(type => type.value !== 'unclassified').map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label><span>Saved crops are not yet connected to BreadCheck's scanner library.</span></div><div className="dev-saved-list">{visibleSaved.map(record => <article key={record.id} className="dev-saved-row"><img src={record.crop} alt="Saved template"/><div><b>{record.identity?.name || record.identity?.itemId || record.identity?.reason || 'Ignored / unlabelled'}</b><small>{record.profile} · {record.classification} · {record.source}</small></div><button className="ghost small" onClick={() => removeSaved(record.id)}>DELETE</button></article>)}</div></>}
     </div>
   </section>
