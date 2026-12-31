@@ -149,6 +149,7 @@ export async function readImageData(source) {
 const imagePromises = new Map()
 function loadImage(source) {
   if (imagePromises.has(source)) return imagePromises.get(source)
+  if (imagePromises.size > 0) imagePromises.clear()
   const pending = new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
