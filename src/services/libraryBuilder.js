@@ -29,7 +29,7 @@ function median(values) {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)]
 }
-function seamArtworkCoverage(image, a, b, axis, grid) {
+function seamOcclusionCoverage(image, a, b, axis, grid) {
   const { data, width, height } = image
   const vertical = axis === 'vertical'
   const start = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
@@ -47,49 +47,45 @@ function seamArtworkCoverage(image, a, b, axis, grid) {
       })
   const seamX = vertical ? Math.min(a.x + a.w, b.x + b.w) : null
   const seamY = vertical ? null : Math.min(a.y + a.h, b.y + b.h)
-  let broken = 0, count = 0, run = 0, longestRun = 0
-  // Detect interruptions in the one-pixel grid border itself. A true break
-  // should differ from the normal separator colour AND visually continue the
-  // artwork on both sides of that separator.
+  let occluded = 0, count = 0, run = 0, longestRun = 0
+  // Physical occlusion of the known stash divider is the only merge signal.
+  // Never compare artwork pixels on opposite sides: neighbouring items can
+  // have identical or nearly identical art and are still separate objects.
   for (let p = start + (end - start) * .08; p < start + (end - start) * .92; p += 1) {
     const along = Math.round(p)
     const x = vertical ? seamX : along
     const y = vertical ? along : seamY
     if (x < 0 || x >= width || y < 0 || y >= height) continue
-    const pixel = (px, py) => {
-      const i = (py * width + px) * 4
-      return [data[i], data[i + 1], data[i + 2]]
-    }
-    const center = pixel(x, y)
-    const before = pixel(vertical ? x - 1 : x, vertical ? y : y - 1)
-    const after = pixel(vertical ? x + 1 : x, vertical ? y : y + 1)
+    const i = (y * width + x) * 4
+    const center = [data[i], data[i + 1], data[i + 2]]
     const references = linePositions
       .filter(pos => pos !== (vertical ? seamX : seamY))
-      .map(pos => pixel(vertical ? pos : along, vertical ? along : pos))
+      .map(pos => {
+        const index = (vertical ? along * width + pos : pos * width + along) * 4
+        return [data[index], data[index + 1], data[index + 2]]
+      })
     if (!references.length) continue
     const baseline = [0, 1, 2].map(channel => median(references.map(rgb => rgb[channel])))
     const borderDistance = Math.hypot(center[0] - baseline[0], center[1] - baseline[1], center[2] - baseline[2])
-    // A true multi-cell graphic continues across the seam: pixels immediately
-    // on either side should be reasonably similar. Independent neighbouring
-    // icons often create a strong colour/texture discontinuity at this point.
-    const crossSeamDistance = Math.hypot(before[0] - after[0], before[1] - after[1], before[2] - after[2])
-    const redGlow = center[0] > 105 && center[0] > center[1] * 1.35 && center[0] > center[2] * 1.35 && (center[0] - Math.max(center[1], center[2])) > 45
-    // A real multi-cell sprite should continue across the separator with
-    // closely related pixels on either side. Keep this deliberately strict:
-    // similar-looking edges on two independent stack icons are not enough.
-    const isBorderBreak = !redGlow && borderDistance > 30 && crossSeamDistance < 55
-    if (isBorderBreak) {
-      broken++
+    const redGlow = center[0] > 105 &&
+      center[0] > center[1] * 1.35 &&
+      center[0] > center[2] * 1.35 &&
+      (center[0] - Math.max(center[1], center[2])) > 45
+    // A glow or uncertain separator pixel is not evidence of a shared item.
+    const isOccluded = !redGlow && borderDistance > 30
+    if (isOccluded) {
+      occluded++
       run++
       longestRun = Math.max(longestRun, run)
     } else run = 0
     count++
   }
   if (!count) return 0
-  const coverage = broken / count
-  // A sustained interruption is the merge signal; an intact separator keeps
-  // adjacent occupied cells independent, even when their icons touch visually.
-  return coverage >= .42 && longestRun >= 10 ? coverage : 0
+  const coverage = occluded / count
+  // Require the divider to be hidden over most of its usable length. A few
+  // touching pixels, similar colours, or matching neighbouring art cannot
+  // trigger a merge.
+  return coverage >= .72 && longestRun >= 18 ? coverage : 0
 }
 function mergeOccupiedCells(image, grid) {
   const occupied = grid.cells.filter(cell => hasArtwork(image, cell))
@@ -109,14 +105,14 @@ function mergeOccupiedCells(image, grid) {
         const next = byKey.get(key)
         // A sustained border interruption is required, while allowing
         // detailed multi-cell artwork to vary in colour across the seam.
-        if (seamArtworkCoverage(image, cell, next, axis, grid) >= .42) {
+        if (seamOcclusionCoverage(image, cell, next, axis, grid) >= .72) {
           remaining.delete(key); queue.push(next)
         }
       }
     }
     const x = Math.min(...group.map(c => c.x)), y = Math.min(...group.map(c => c.y))
     const right = Math.max(...group.map(c => c.x + c.w)), bottom = Math.max(...group.map(c => c.y + c.h))
-    groups.push({ x, y, w: right - x, h: bottom - y, footprint: { cols: Math.max(...group.map(c => c.col)) - Math.min(...group.map(c => c.col)) + 1, rows: Math.max(...group.map(c => c.row)) - Math.min(...group.map(c => c.row)) + 1 }, source: 'stash-grid', confidence: .85 })
+    groups.push({ x, y, w: right - x, h: bottom - y, footprint: { cols: Math.max(...group.map(c => c.col)) - Math.min(...group.map(c => c.col)) + 1, rows: Math.max(...group.map(c => c.row)) - Math.min(...group.map(c => c.row)) + 1 }, source: 'stash-grid', confidence: .85, mergeEvidence: group.length > 1 ? 'stash-divider-occlusion' : 'single-cell' })
   }
   return groups
 }
