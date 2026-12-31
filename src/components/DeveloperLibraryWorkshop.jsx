@@ -94,7 +94,13 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setBusy(true); setRecords([]); setNotice('Detecting item containers and generating standardized crops…')
     try {
       const result = await detectLibraryContainers(screenshot, mode)
-      const knownRecords = saved.filter(record => record.fingerprint && record.identity)
+      // Atomic 1x1 crops may only auto-match verified 1x1 library samples.
+      // Multi-cell identities must wait until the user confirms the candidate footprint.
+      const knownRecords = saved.filter(record =>
+        record.fingerprint && record.identity &&
+        (record.footprint?.cols ?? record.bounds?.footprint?.cols ?? 1) === 1 &&
+        (record.footprint?.rows ?? record.bounds?.footprint?.rows ?? 1) === 1
+      )
       const next = await Promise.all(result.containers.map(async bounds => {
         const crop = await makeRecognitionCrop(screenshot, bounds)
         const fingerprint = await fingerprintImage(crop)
