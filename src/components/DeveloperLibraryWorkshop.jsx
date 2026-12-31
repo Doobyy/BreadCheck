@@ -8,6 +8,10 @@ const readFile = file => new Promise((resolve, reject) => { const reader = new F
 const TYPES = [{ value: 'unclassified', label: 'Unknown / unclassified' }, { value: 'linked', label: 'Recognized existing identity' }, { value: 'ninja', label: 'PoE Ninja item' }, { value: 'custom', label: 'Custom item' }, { value: 'ignore', label: 'Ignore' }]
 export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const fileRef = useRef(null)
+  const captureVideoRef = useRef(null)
+  const captureStreamRef = useRef(null)
+  const [screenReady, setScreenReady] = useState(false)
+  const [screenSize, setScreenSize] = useState(null)
   const [screenshot, setScreenshot] = useState('')
   const [mode, setMode] = useState('stash')
   const [profile, setProfile] = useState('1920x900')
@@ -25,6 +29,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   const [filter, setFilter] = useState('all')
   const [reviewFilter, setReviewFilter] = useState('all')
   useEffect(() => { getBuilderRecords().then(setSaved).catch(error => setNotice(error.message)) }, [])
+  useEffect(() => () => { captureStreamRef.current?.getTracks().forEach(track => track.stop()) }, [])
   useEffect(() => {
     const onPaste = async event => {
       const file = [...(event.clipboardData?.files || [])].find(item => item.type.startsWith('image/'))
@@ -33,6 +38,51 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
   }, [])
+  async function connectScreen() {
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setNotice('Screen capture is unavailable in this browser. Use a current Chrome or Edge browser over HTTPS or localhost.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: false })
+      captureStreamRef.current?.getTracks().forEach(track => track.stop())
+      captureStreamRef.current = stream
+      const video = captureVideoRef.current
+      video.srcObject = stream
+      await video.play()
+      const track = stream.getVideoTracks()[0]
+      const settings = track.getSettings()
+      setScreenSize({ width: video.videoWidth || settings.width, height: video.videoHeight || settings.height })
+      setScreenReady(true)
+      track.addEventListener('ended', () => { captureStreamRef.current = null; setScreenReady(false); setScreenSize(null) }, { once: true })
+      setNotice('Screen sharing is active. Select your main monitor in the browser prompt, then capture the stash whenever it is open.')
+    } catch (error) {
+      setNotice(error.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked. Allow screen sharing and try again.' : (error.message || 'Could not start screen sharing.'))
+    }
+  }
+  function stopScreen() {
+    captureStreamRef.current?.getTracks().forEach(track => track.stop())
+    captureStreamRef.current = null
+    setScreenReady(false); setScreenSize(null)
+    if (captureVideoRef.current) captureVideoRef.current.srcObject = null
+    setNotice('Screen sharing stopped.')
+  }
+  async function captureStash() {
+    const video = captureVideoRef.current
+    if (!screenReady || !video?.videoWidth) return
+    const width = 527, height = 220, right = 14, top = 192
+    const x = video.videoWidth - right - width
+    if (x < 0 || top + height > video.videoHeight) {
+      setNotice(`Captured monitor is ${video.videoWidth}×${video.videoHeight}; it is too small for the calibrated 527×220 stash region at right 14 / top 192 px. Check monitor selection and display scaling.`)
+      return
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width; canvas.height = height
+    canvas.getContext('2d').drawImage(video, x, top, width, height, 0, 0, width, height)
+    const data = canvas.toDataURL('image/png')
+    setScreenshot(data); setRecords([])
+    setNotice(`Captured stash region (${width}×${height}) from ${video.videoWidth}×${video.videoHeight} monitor. Ready to analyze.`)
+  }
   async function ingest(file) {
     if (!file?.type.startsWith('image/')) return
     const data = await readFile(file)
@@ -147,6 +197,14 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     <div className="eyebrow">/ DEVELOPER ONLY · LIBRARY WORKSHOP</div>
     <div className="panel">
       <div className="panel-head"><div><small>LOCAL LIBRARY AUTHORING</small><h2>Recognition library workshop</h2></div><span className="dev-only-tag">NOT PART OF PUBLIC UI</span></div>
+      <div className="dev-screen-capture">
+        <div><b>DIRECT MONITOR CAPTURE</b><small>Connect your main monitor once per session. Keep sharing active, then capture the stash with one click.</small></div>
+        <div className="dev-screen-actions">
+          {!screenReady ? <button className="primary" onClick={connectScreen}>CONNECT MAIN MONITOR</button> : <><button className="primary" onClick={captureStash}>SCREENSHOT STASH · 527×220</button><button className="ghost" onClick={stopScreen}>STOP SHARING</button></>}
+          {screenSize && <small>CAPTURE SOURCE · {screenSize.width}×{screenSize.height}</small>}
+        </div>
+        <video ref={captureVideoRef} className="dev-capture-video" muted playsInline />
+      </div>
       <div className="dev-input-area">
         <div className="dev-dropzone" onClick={() => !screenshot && fileRef.current?.click()} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); ingest(event.dataTransfer.files[0]) }}>
           <input ref={fileRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={event => ingest(event.target.files[0])}/>
