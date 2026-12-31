@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getBuilderRecords, saveBuilderRecord, saveBuilderRecords } from '../services/db'
-import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance } from '../services/libraryBuilder'
+import { detectLibraryContainers, makeRecognitionCrop, fingerprintImage, fingerprintDistance, getFootprintBounds } from '../services/libraryBuilder'
 import { loadPoeNinjaCategory, POE2_MARKET_CATEGORIES } from '../services/economy'
 
 const uid = () => crypto.randomUUID()
@@ -132,7 +132,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
       const autoLinked = next.filter(record => record.classification === 'linked').length
       const autoIgnored = next.filter(record => record.matchedIgnoreId).length
       const suggested = next.filter(record => record.suggestedRecordId && record.classification === 'unclassified').length
-      setNotice(`Found ${next.length} occupied cells. Every crop starts as an atomic 1×1 candidate; confirm its actual footprint before saving. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
+      setNotice(`Found ${next.length} occupied grid cells. Select each item's true footprint on its top-left cell; covered fragments will combine into one review item. ${autoLinked} matched existing identities, ${autoIgnored} matched Ignore records, ${suggested} have possible matches to review.`)
       if (!next.length) setNotice('No candidate containers were detected. Try another screenshot or detection strategy.')
     } catch (error) { setNotice(error.message || 'Container detection failed.') }
     finally { setBusy(false) }
@@ -154,27 +154,29 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
   }
   async function chooseFootprint(record, value) {
     const [cols, rows] = value.split('x').map(Number)
-    const original = record.bounds
-    if (Number.isInteger(original.row) && Number.isInteger(original.col)) {
-      if (original.col + cols > 12 || original.row + rows > 5) {
-        setNotice('That footprint extends beyond the stash grid. Choose a smaller footprint or another starting cell.')
-        return
-      }
+    const bounds = getFootprintBounds(record.bounds, cols, rows)
+    if (!bounds) {
+      setNotice('That footprint extends beyond the 12×5 stash grid. Choose a smaller footprint or another starting cell.')
+      return
     }
-    const pitchX = 44, pitchY = 44
-    const bounds = {
-      ...original,
-      w: cols * pitchX - 1,
-      h: rows * pitchY - 1,
-      footprint: { cols, rows }
+    const covered = records.filter(item => item.bounds?.row !== undefined &&
+      item.bounds.row >= record.bounds.row && item.bounds.row < record.bounds.row + rows &&
+      item.bounds.col >= record.bounds.col && item.bounds.col < record.bounds.col + cols)
+    const overlap = covered.some(item => item.id !== record.id && item.footprintStatus === 'confirmed' &&
+      item.footprint?.cols * item.footprint?.rows > 1 && item.absorbedBy !== record.id)
+    if (overlap) {
+      setNotice('That footprint overlaps another confirmed item. Change the other footprint first.')
+      return
     }
     const crop = await makeRecognitionCrop(screenshot, bounds)
     const fingerprint = await fingerprintImage(crop)
-    patch(record.id, {
-      bounds, footprint: { cols, rows }, footprintStatus: 'confirmed',
-      footprintSelection: value, crop, fingerprint
-    })
-    setNotice(`Confirmed ${cols}×${rows} footprint for crop #${records.findIndex(item => item.id === record.id) + 1}. Other atomic cells in that region remain separate review entries and should be ignored if they are fragments of this item.`)
+    const coveredIds = covered.filter(item => item.id !== record.id).map(item => item.id)
+    setRecords(current => current.map(item => {
+      if (item.id === record.id) return { ...item, bounds, footprint: { cols, rows }, footprintStatus: 'confirmed', footprintSelection: value, crop, fingerprint, absorbedCellIds: coveredIds }
+      if (item.absorbedBy === record.id || coveredIds.includes(item.id)) return { ...item, absorbedBy: coveredIds.includes(item.id) ? record.id : null }
+      return item
+    }))
+    setNotice('Confirmed ' + cols + '×' + rows + '. Replaced ' + coveredIds.length + ' constituent cell crop(s) with one combined review item. Fragments are hidden from review and saving; source-cell evidence is retained.')
   }
   async function chooseCustomCategory(record, category) {
     const defaults = category === 'Tablet' ? { customName: 'Tablet', customVariant: '' } : category === 'Waystone' ? { customName: 'Waystone', customVariant: 'Tier 1' } : { customName: '', customVariant: '' }
@@ -191,7 +193,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     if (option) patch(record.id, { ninjaId: String(option.id), ninjaName: option.name, ninjaVariant: option.variant || '', ninjaBaseType: option.baseType || option.name, ninjaDetailsId: option.detailsId || '' })
   }
   async function saveBatch() {
-    const ready = records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed')
+    const ready = records.filter(record => !record.absorbedBy && record.classification !== 'unclassified' && record.footprintStatus === 'confirmed')
     if (!ready.length) { setNotice('Classify a crop and explicitly confirm its footprint before saving. Unconfirmed crops remain in the review queue.'); return }
     const payload = ready.map(record => ({
       ...record, savedAt: Date.now(),
@@ -229,7 +231,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
     setSaved(current => current.filter(item => item.id !== id))
   }
   const visibleSaved = useMemo(() => saved.filter(record => filter === 'all' || record.classification === filter), [saved, filter])
-  const reviewRecords = useMemo(() => records.filter(record => reviewFilter === 'all' || (reviewFilter === 'unknown' ? record.classification === 'unclassified' : record.classification !== 'unclassified')), [records, reviewFilter])
+  const reviewRecords = useMemo(() => records.filter(record => !record.absorbedBy && (reviewFilter === 'all' || (reviewFilter === 'unknown' ? record.classification === 'unclassified' : record.classification !== 'unclassified'))), [records, reviewFilter])
   return <section className="dev-workshop">
     <div className="eyebrow">/ DEVELOPER ONLY · LIBRARY WORKSHOP</div>
     <div className="panel">
@@ -256,7 +258,7 @@ export default function DeveloperLibraryWorkshop({ league = 'Standard' }) {
         </div>
       </div>
       {records.length > 0 && <div className="dev-review">
-        <div className="dev-review-head"><div><b>{records.length} ATOMIC CELL CROPS</b><small>{records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">For a multi-cell item, use its top-left cell's footprint selector (for example 2×2), then mark the other cell fragments in that same area as Ignore. Only confirmed footprints can be saved.</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
+        <div className="dev-review-head"><div><b>{reviewRecords.length} REVIEW ITEMS</b><small>{records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length} classified + footprint-confirmed · {records.filter(record => record.footprintStatus !== 'confirmed').length} footprint confirmations needed</small><small className="dev-review-instructions">Each cell starts as evidence only. Use the top-left cell's footprint selector to combine a multi-cell item. Covered fragments are automatically hidden; adjacent items remain separate unless you explicitly combine them. Artwork similarity never decides ownership.</small></div><div className="toolbar"><label>SHOW<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}><option value="all">All detected crops</option><option value="unknown">Unknowns to categorize</option><option value="recognized">Recognized / classified</option></select></label><button className="primary" onClick={saveBatch}>SAVE VERIFIED ({records.filter(record => record.classification !== 'unclassified' && record.footprintStatus === 'confirmed').length})</button></div></div>
         <div className="dev-crop-grid">{reviewRecords.map((record, index) => <article className="dev-crop-card" key={record.id}>
           <div className="dev-crop-top"><span>#{String(index + 1).padStart(3, '0')}</span><span>{record.footprintStatus !== 'confirmed' ? 'UNRESOLVED' : record.matchedIgnoreId ? 'KNOWN IGNORE' : record.classification === 'linked' ? 'RECOGNIZED' : record.suggestedRecordId ? 'POSSIBLE MATCH' : `${record.footprint.cols}×${record.footprint.rows}`}</span></div>
           <div className="dev-crop-image"><img src={record.crop} alt={`Detected crop ${index + 1}`}/></div>
