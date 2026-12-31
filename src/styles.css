@@ -100,3 +100,5 @@
 .dev-quantity-read.read>strong{color:#9fe0b5}
 .dev-quantity-read.uncertain{border-color:#8a6741;background:rgba(117,75,27,.18)}
 .dev-quantity-read.uncertain>strong{color:#f0c27f}
+.dev-quantity-read.error{border-color:#8b4d4d;background:rgba(112,35,39,.2)}
+.dev-quantity-read.error>strong{color:#f0a1a1}
